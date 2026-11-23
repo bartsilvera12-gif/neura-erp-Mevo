@@ -8,7 +8,8 @@ const STANDALONE_ROUTES = ["/login"];
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const isStandalone = pathname && STANDALONE_ROUTES.includes(pathname);
+  const isStandalone =
+    pathname && (STANDALONE_ROUTES.includes(pathname) || pathname.startsWith("/contador-sorteo/"));
 
   if (isStandalone) {
     return <>{children}</>;

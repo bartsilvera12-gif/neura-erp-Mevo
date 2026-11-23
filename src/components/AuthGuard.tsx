@@ -25,7 +25,8 @@ function AuthGuardInner({ children }: { children: React.ReactNode }) {
   const [access, setAccess] = useState<ModuleAccess | null>(null);
 
   const isPublic = useMemo(
-    () => !!(pathname && PUBLIC_ROUTES.includes(pathname)),
+    () =>
+      !!(pathname && (PUBLIC_ROUTES.includes(pathname) || pathname.startsWith("/contador-sorteo/"))),
     [pathname]
   );
 

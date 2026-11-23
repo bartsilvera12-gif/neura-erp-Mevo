@@ -451,6 +451,14 @@ export default function SorteosListClient({ ventasKpis }: { ventasKpis: SorteosV
                               {finalizandoId === s.id ? "Finalizando…" : "Finalizar"}
                             </button>
                           ) : null}
+                          <a
+                            href={`/contador-sorteo/${s.id}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm transition-colors hover:border-[#4FAEB2]/60 hover:bg-[#4FAEB2]/5 hover:text-[#3F8E91]"
+                          >
+                            Contador en vivo
+                          </a>
                           <Link
                             href={`/sorteos/${s.id}/editar`}
                             className="inline-flex items-center rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm transition-colors hover:border-[#4FAEB2]/60 hover:bg-[#4FAEB2]/5 hover:text-[#3F8E91]"
