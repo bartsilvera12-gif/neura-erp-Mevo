@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { MercProducto, MercStockVendedor, MercVendedor } from "@/lib/mercaderia/types";
 
@@ -228,6 +229,12 @@ export default function VendedoresClient({
                     {vendSel.zona ?? "—"} · {vendSel.user_id ? "Con login" : "Sin login"}
                   </div>
                 </div>
+                <Link
+                  href={`/mercaderia/historial-cargas?vendedor_id=${vendSel.id}`}
+                  className="ml-auto mr-2 rounded border border-[#4FAEB2] px-3 py-1.5 text-xs font-semibold text-[#3F8E91] hover:bg-[#4FAEB2]/10"
+                >
+                  Historial de cargas
+                </Link>
                 <button
                   type="button"
                   disabled={busy}

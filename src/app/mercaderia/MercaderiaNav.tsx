@@ -9,6 +9,7 @@ const TABS_ADMIN: Tab[] = [
   { href: "/mercaderia", label: "Dashboard", match: (p) => p === "/mercaderia" },
   { href: "/mercaderia/productos", label: "Productos", match: (p) => p.startsWith("/mercaderia/productos") },
   { href: "/mercaderia/vendedores", label: "Vendedores", match: (p) => p.startsWith("/mercaderia/vendedores") },
+  { href: "/mercaderia/historial-cargas", label: "Historial de cargas", match: (p) => p.startsWith("/mercaderia/historial-cargas") },
   { href: "/mercaderia/ventas", label: "Ventas", match: (p) => p.startsWith("/mercaderia/ventas") },
   { href: "/mercaderia/nueva-venta", label: "Registrar venta", match: (p) => p.startsWith("/mercaderia/nueva-venta") },
   { href: "/mercaderia/rendiciones", label: "Rendiciones", match: (p) => p.startsWith("/mercaderia/rendiciones") },
