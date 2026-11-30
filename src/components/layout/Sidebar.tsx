@@ -202,6 +202,7 @@ const MENU_STRUCTURE: MenuItem[] = [
     children: [
       { label: "Productos", href: "/mercaderia/productos" },
       { label: "Vendedores", href: "/mercaderia/vendedores" },
+      { label: "Historial de cargas", href: "/mercaderia/historial-cargas" },
       { label: "Ventas", href: "/mercaderia/ventas" },
       { label: "Registrar venta", href: "/mercaderia/nueva-venta" },
       { label: "Generar boleta", href: "/mercaderia/generar-boleta" },
