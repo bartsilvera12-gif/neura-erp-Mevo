@@ -4,24 +4,55 @@ import { getMercRole } from "@/lib/mercaderia/roles";
 import type { MercVenta, MercVentaItem } from "@/lib/mercaderia/types";
 import MisVentasClient from "./MisVentasClient";
 
-export default async function MisVentasPage() {
+type Sp = Record<string, string | string[] | undefined>;
+
+function un(v: string | string[] | undefined): string {
+  return (Array.isArray(v) ? v[0] : v) ?? "";
+}
+
+function fechaValida(v: string): string | null {
+  return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null;
+}
+
+export default async function MisVentasPage({
+  searchParams,
+}: {
+  searchParams?: Sp | Promise<Sp>;
+}) {
+  const sp = await Promise.resolve(searchParams ?? {});
+  const desde = fechaValida(un(sp.desde));
+  const hasta = fechaValida(un(sp.hasta));
+  const tipoRaw = un(sp.tipo);
+  const tipo = tipoRaw === "simple" || tipoRaw === "combo" ? tipoRaw : null;
+  const anRaw = un(sp.anuladas);
+  const anuladas: "excluir" | "solo_anuladas" | "incluir" =
+    anRaw === "excluir" || anRaw === "solo_anuladas" ? anRaw : "incluir";
   const role = await getMercRole();
   if (role.mode === "none") redirect("/");
   if (role.mode === "admin") redirect("/mercaderia/ventas");
 
   const ventas = await listVentas({
     vendedorId: role.vendedor.id,
-    anuladas: "incluir",
-    limit: 300,
+    desde,
+    hasta,
+    tipo,
+    anuladas,
+    limit: 500,
   });
   const itemsPorVenta = await cargarItems(ventas);
 
-  return <MisVentasClient ventas={ventas} itemsPorVenta={itemsPorVenta} />;
+  return (
+    <MisVentasClient
+      ventas={ventas}
+      itemsPorVenta={itemsPorVenta}
+      filtros={{ desde: desde ?? "", hasta: hasta ?? "", tipo: tipo ?? "", anuladas }}
+    />
+  );
 }
 
 async function cargarItems(ventas: MercVenta[]): Promise<Record<string, MercVentaItem[]>> {
   const out: Record<string, MercVentaItem[]> = {};
-  const ids = ventas.slice(0, 50).map((v) => v.id);
+  const ids = ventas.slice(0, 100).map((v) => v.id);
   await Promise.all(
     ids.map(async (id) => {
       const r = await getVentaConItems(id);

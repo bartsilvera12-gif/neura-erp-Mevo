@@ -11,7 +11,9 @@ function fmtGs(v: number | null | undefined) {
 export default function MisVentasClient({
   ventas,
   itemsPorVenta,
+  filtros,
 }: {
+  filtros: { desde: string; hasta: string; tipo: string; anuladas: string };
   ventas: MercVenta[];
   itemsPorVenta: Record<string, MercVentaItem[]>;
 }) {
@@ -51,6 +53,63 @@ export default function MisVentasClient({
 
   return (
     <div className="space-y-4">
+      <form
+        method="get"
+        className="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"
+      >
+        <label className="text-xs text-slate-600">
+          Desde
+          <input
+            type="date"
+            name="desde"
+            defaultValue={filtros.desde}
+            className="mt-1 block rounded-lg border border-slate-300 px-2 py-1 text-sm"
+          />
+        </label>
+        <label className="text-xs text-slate-600">
+          Hasta
+          <input
+            type="date"
+            name="hasta"
+            defaultValue={filtros.hasta}
+            className="mt-1 block rounded-lg border border-slate-300 px-2 py-1 text-sm"
+          />
+        </label>
+        <label className="text-xs text-slate-600">
+          Tipo
+          <select
+            name="tipo"
+            defaultValue={filtros.tipo}
+            className="mt-1 block rounded-lg border border-slate-300 px-2 py-1 text-sm"
+          >
+            <option value="">Todos</option>
+            <option value="simple">Simple</option>
+            <option value="combo">Combo</option>
+          </select>
+        </label>
+        <label className="text-xs text-slate-600">
+          Anuladas
+          <select
+            name="anuladas"
+            defaultValue={filtros.anuladas}
+            className="mt-1 block rounded-lg border border-slate-300 px-2 py-1 text-sm"
+          >
+            <option value="incluir">Incluir</option>
+            <option value="excluir">Ocultar</option>
+            <option value="solo_anuladas">Solo anuladas</option>
+          </select>
+        </label>
+        <button
+          type="submit"
+          className="rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-medium text-white"
+        >
+          Filtrar
+        </button>
+        <a href="/mercaderia/mis-ventas" className="px-2 py-1.5 text-sm text-slate-600 underline">
+          Limpiar
+        </a>
+      </form>
+
       <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
           Total {activas} venta{activas === 1 ? "" : "s"} activa{activas === 1 ? "" : "s"}
@@ -82,7 +141,7 @@ export default function MisVentasClient({
               {ventas.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="px-5 py-6 text-center text-sm text-slate-500">
-                    No tenés ventas registradas.
+                    No tenés ventas en este período.
                   </td>
                 </tr>
               ) : (
