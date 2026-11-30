@@ -1,40 +1,21 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import type { MercVenta, MercVentaItem } from "@/lib/mercaderia/types";
 
 function fmtGs(v: number | null | undefined) {
   return `Gs. ${(Number(v) || 0).toLocaleString("es-PY")}`;
 }
 
-type Filtros = {
-  desde: string | null;
-  hasta: string | null;
-  tipo: "simple" | "combo" | null;
-  anuladas: "excluir" | "solo_anuladas" | "incluir";
-};
-
 export default function MisVentasClient({
   ventas,
   itemsPorVenta,
-  filtros,
 }: {
   ventas: MercVenta[];
   itemsPorVenta: Record<string, MercVentaItem[]>;
-  filtros: Filtros;
 }) {
   const router = useRouter();
-  const sp = useSearchParams();
-
-  function apply(patch: Partial<Filtros>) {
-    const params = new URLSearchParams(sp?.toString() ?? "");
-    for (const [k, v] of Object.entries(patch)) {
-      if (v == null || v === "" || v === "incluir") params.delete(k);
-      else params.set(k, String(v));
-    }
-    router.push(`/mercaderia/mis-ventas${params.toString() ? `?${params.toString()}` : ""}`);
-  }
   const [anulandoId, setAnulandoId] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -71,47 +52,6 @@ export default function MisVentasClient({
   return (
     <div className="space-y-4">
       <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="grid gap-3 sm:grid-cols-4">
-          <label className="text-[10px] font-semibold uppercase tracking-[0.1em] text-slate-500">
-            Desde
-            <input
-              type="date"
-              className="mt-1 block w-full rounded border border-slate-300 px-2 py-1.5 text-sm font-normal normal-case text-slate-900"
-              value={filtros.desde ?? ""}
-              onChange={(e) => apply({ desde: e.target.value || null })}
-            />
-          </label>
-          <label className="text-[10px] font-semibold uppercase tracking-[0.1em] text-slate-500">
-            Hasta
-            <input
-              type="date"
-              className="mt-1 block w-full rounded border border-slate-300 px-2 py-1.5 text-sm font-normal normal-case text-slate-900"
-              value={filtros.hasta ?? ""}
-              onChange={(e) => apply({ hasta: e.target.value || null })}
-            />
-          </label>
-          <select
-            className="self-end rounded border border-slate-300 px-2 py-1.5 text-sm"
-            value={filtros.tipo ?? ""}
-            onChange={(e) => apply({ tipo: (e.target.value as "simple" | "combo") || null })}
-          >
-            <option value="">Todos los tipos</option>
-            <option value="simple">Simples</option>
-            <option value="combo">Combos</option>
-          </select>
-          <select
-            className="self-end rounded border border-slate-300 px-2 py-1.5 text-sm"
-            value={filtros.anuladas}
-            onChange={(e) => apply({ anuladas: e.target.value as Filtros["anuladas"] })}
-          >
-            <option value="incluir">Incluir anuladas</option>
-            <option value="excluir">Solo activas</option>
-            <option value="solo_anuladas">Solo anuladas</option>
-          </select>
-        </div>
-      </div>
-
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
           Total {activas} venta{activas === 1 ? "" : "s"} activa{activas === 1 ? "" : "s"}
         </div>
@@ -142,7 +82,7 @@ export default function MisVentasClient({
               {ventas.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="px-5 py-6 text-center text-sm text-slate-500">
-                    Sin ventas para estos filtros.
+                    No tenés ventas registradas.
                   </td>
                 </tr>
               ) : (
