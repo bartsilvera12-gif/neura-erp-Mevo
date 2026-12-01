@@ -18,6 +18,7 @@ import {
 import { ensureCentralChatConversationMirror } from "@/lib/chat/central-chat-conversation-mirror";
 import { fetchDataSchemaForEmpresaId } from "@/lib/supabase/empresa-data-schema";
 import { getChatPostgresPool } from "@/lib/supabase/chat-pg-pool";
+import { isFlowKnownAndActiveInCatalog } from "@/lib/chat/resolve-whatsapp-active-flow";
 
 export type CampaignOutboundRow = {
   id: string;
@@ -214,6 +215,64 @@ async function persistCampaignTemplateOutboundMessage(params: {
     .eq("id", params.conversationId);
 }
 
+/**
+ * Un chat que solo recibió la plantilla de la campaña y no está en modo humano tiene que quedar en Bot:
+ * se le asigna como flow_code el flujo vigente del botón (start_flow) de la campaña, así la clasificación
+ * Inbox/Bot no lo manda a Inbox por tener el flow_code de un flujo viejo e inactivo.
+ * No toca chats en modo humano ni con una sesión de flujo activa.
+ */
+async function alignConversationFlowWithCampaign(
+  supabase: SupabaseAdmin,
+  campaign: CampaignOutboundRow,
+  conversationId: string
+): Promise<void> {
+  try {
+    const { data: actions } = await supabase
+      .from("chat_campaign_button_actions")
+      .select("flow_code")
+      .eq("empresa_id", campaign.empresa_id)
+      .eq("campaign_id", campaign.id)
+      .eq("action_type", "start_flow");
+    const codes = [
+      ...new Set(
+        ((actions ?? []) as { flow_code: string | null }[])
+          .map((a) => String(a.flow_code ?? "").trim())
+          .filter(Boolean)
+      ),
+    ];
+    if (codes.length === 0) return;
+    let fc = "";
+    for (const code of codes) {
+      if (await isFlowKnownAndActiveInCatalog(supabase, campaign.empresa_id, code)) {
+        fc = code;
+        break;
+      }
+    }
+    if (!fc) return;
+
+    const { data: conv } = await supabase
+      .from("chat_conversations")
+      .select("flow_code, flow_status, human_taken_over, active_flow_session_id")
+      .eq("id", conversationId)
+      .eq("empresa_id", campaign.empresa_id)
+      .maybeSingle();
+    if (!conv) return;
+    const c = conv as Record<string, unknown>;
+    if (c.human_taken_over) return;
+    if (String(c.flow_status ?? "").trim().toLowerCase() === "human") return;
+    if (String(c.active_flow_session_id ?? "").trim()) return;
+    if (String(c.flow_code ?? "").trim() === fc) return;
+
+    await supabase
+      .from("chat_conversations")
+      .update({ flow_code: fc, flow_status: "bot", updated_at: new Date().toISOString() })
+      .eq("id", conversationId)
+      .eq("empresa_id", campaign.empresa_id);
+  } catch (e) {
+    console.warn("[campaign-send] align_flow_failed", e instanceof Error ? e.message : String(e));
+  }
+}
+
 export type SendCampaignRecipientResult =
   | { ok: true; waMessageId: string | null }
   | { ok: false; error: string; code?: string };
@@ -322,6 +381,7 @@ export async function sendCampaignRecipientMessage(params: {
       mappedBySlot,
       providerLabel: "ycloud",
     });
+    await alignConversationFlowWithCampaign(supabase, campaign, ensured.conversation_id);
     return { ok: true, waMessageId: res.waMessageId };
   }
 
@@ -352,5 +412,6 @@ export async function sendCampaignRecipientMessage(params: {
     mappedBySlot,
     providerLabel: "meta",
   });
+  await alignConversationFlowWithCampaign(supabase, campaign, ensured.conversation_id);
   return { ok: true, waMessageId: res.waMessageId };
 }
