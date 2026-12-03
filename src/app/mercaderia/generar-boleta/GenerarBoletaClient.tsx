@@ -35,9 +35,79 @@ export default function GenerarBoletaClient({
   });
   const [submitErr, setSubmitErr] = useState<string | null>(null);
   const [result, setResult] = useState<
-    | { numero_orden: number | string; cupones: string[]; monto: number; comision: number }
+    | {
+        numero_orden: number | string;
+        cupones: string[];
+        monto: number;
+        comision: number;
+        telefono: string;
+        deliveryId: string | null;
+      }
     | null
   >(null);
+  const [ticketUrl, setTicketUrl] = useState<string | null>(null);
+  const [ticketErr, setTicketErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    setTicketUrl(null);
+    setTicketErr(null);
+    const id = result?.deliveryId;
+    if (!id) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetchWithSupabaseSession(`/api/sorteos/tickets/${id}/signed-url?ttl=3600`, {
+          cache: "no-store",
+        });
+        const j = (await res.json()) as { success?: boolean; data?: { url?: string } };
+        if (cancelled) return;
+        if (res.ok && j.success && j.data?.url) setTicketUrl(j.data.url);
+        else setTicketErr("No se pudo cargar la imagen del ticket.");
+      } catch {
+        if (!cancelled) setTicketErr("No se pudo cargar la imagen del ticket.");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [result?.deliveryId]);
+
+  async function descargarTicket() {
+    if (!ticketUrl || !result) return;
+    const name = `ticket-orden-${result.numero_orden}.png`;
+    try {
+      const blob = await (await fetch(ticketUrl)).blob();
+      const href = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = href;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(href);
+    } catch {
+      window.open(ticketUrl, "_blank");
+    }
+  }
+
+  async function compartirWhatsApp() {
+    if (!ticketUrl || !result) return;
+    const texto = `Tu ticket de boletas (Orden Nº ${result.numero_orden}): ${ticketUrl}`;
+    try {
+      const blob = await (await fetch(ticketUrl)).blob();
+      const file = new File([blob], `ticket-orden-${result.numero_orden}.png`, { type: "image/png" });
+      const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
+      if (nav.canShare?.({ files: [file] })) {
+        await nav.share({ files: [file], text: `Ticket Orden Nº ${result.numero_orden}` });
+        return;
+      }
+    } catch {
+      /* se usa el enlace de WhatsApp */
+    }
+    let tel = result.telefono.replace(/\D/g, "");
+    if (tel.startsWith("0")) tel = `595${tel.slice(1)}`;
+    window.open(`https://wa.me/${tel}?text=${encodeURIComponent(texto)}`, "_blank");
+  }
 
   useEffect(() => {
     setIdempotencyKey(crypto.randomUUID());
@@ -114,7 +184,9 @@ export default function GenerarBoletaClient({
       });
       const json = (await res.json()) as {
         success?: boolean;
-        data?: { numero_orden?: number; cupones?: { numero_cupon: string }[]; monto_total?: number };
+        data?: { numero_orden?: number; cupones?: { numero_cupon: string }[]; monto_total?: number;
+          ticket?: { delivery_id?: string };
+        };
         error?: string;
       };
       if (!res.ok || !json.success) {
@@ -128,6 +200,8 @@ export default function GenerarBoletaClient({
         cupones,
         monto: montoReal,
         comision: Math.round(montoReal * COMISION_PCT),
+        telefono: form.telefono.trim(),
+        deliveryId: json.data?.ticket?.delivery_id ?? null,
       });
       // Nueva clave para la próxima boleta.
       setIdempotencyKey(crypto.randomUUID());
@@ -258,6 +332,36 @@ export default function GenerarBoletaClient({
                 <p className="text-sm font-semibold tabular-nums text-[#3F8E91]">{fmtGs(result.comision)}</p>
               </div>
             </div>
+            {result.deliveryId ? (
+              <div className="space-y-2">
+                {ticketUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={ticketUrl} alt="Ticket de la boleta" className="w-full rounded-lg border border-slate-200" />
+                ) : ticketErr ? (
+                  <p className="text-xs text-amber-700">{ticketErr}</p>
+                ) : (
+                  <p className="text-xs text-slate-400">Cargando ticket…</p>
+                )}
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={descargarTicket}
+                    disabled={!ticketUrl}
+                    className="rounded-xl border border-[#4FAEB2] px-3 py-2 text-sm font-semibold text-[#3F8E91] disabled:opacity-50"
+                  >
+                    Descargar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={compartirWhatsApp}
+                    disabled={!ticketUrl}
+                    className="rounded-xl bg-emerald-600 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                  >
+                    Compartir por WhatsApp
+                  </button>
+                </div>
+              </div>
+            ) : null}
             <p className="text-[11px] text-slate-400">Dictá o mostrale los números al cliente. La boleta quedó registrada a tu nombre.</p>
           </div>
         ) : (

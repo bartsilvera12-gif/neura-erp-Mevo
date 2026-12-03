@@ -3,6 +3,7 @@ import { getChatServiceClientForEmpresa } from "@/app/api/chat/_chat-service-cli
 import { getTenantSupabaseFromAuth } from "@/lib/supabase/tenant-api";
 import { successResponse, errorResponse } from "@/lib/api/response";
 import { API_ERRORS } from "@/lib/api/errors";
+import { getMercRole } from "@/lib/mercaderia/roles";
 import { createSignedUrlForTicket } from "@/lib/sorteos/sorteo-ticket-storage";
 
 export async function GET(
@@ -22,12 +23,29 @@ export async function GET(
     const sb = await getChatServiceClientForEmpresa(empresaId);
     const { data: row, error } = await sb
       .from("sorteo_ticket_deliveries")
-      .select("storage_path, empresa_id")
+      .select("storage_path, empresa_id, entrada_id")
       .eq("id", id)
       .eq("empresa_id", empresaId)
       .maybeSingle();
     if (error || !row) {
       return NextResponse.json(errorResponse("No encontrado"), { status: 404 });
+    }
+    // Un vendedor solo puede ver los tickets de sus propias ventas.
+    const role = await getMercRole();
+    if (role.mode === "vendedor") {
+      const entradaId = (row as { entrada_id?: string | null }).entrada_id;
+      let propio = false;
+      if (entradaId && role.vendedor?.id) {
+        const { data: ent } = await sb
+          .from("sorteo_entradas")
+          .select("merc_vendedor_id")
+          .eq("id", entradaId)
+          .maybeSingle();
+        propio = (ent as { merc_vendedor_id?: string | null } | null)?.merc_vendedor_id === role.vendedor.id;
+      }
+      if (!propio) {
+        return NextResponse.json(errorResponse("No encontrado"), { status: 404 });
+      }
     }
     const path = (row as { storage_path?: string | null }).storage_path?.trim();
     if (!path) {
