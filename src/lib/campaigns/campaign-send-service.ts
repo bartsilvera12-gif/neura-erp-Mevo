@@ -98,7 +98,10 @@ async function ensureContactAndConversationForCampaign(
       channel_id: campaign.channel_id,
       contact_id: contactId,
       queue_id: campaign.queue_id,
-      status: "open",
+      // Cerrada: una campaña no debe subir al Inbox un chat que nadie pidió.
+      // Si el cliente responde, el mensaje entrante la reabre (pending).
+      status: "closed",
+      closed_at: ts,
       flow_code: null,
       flow_current_node: null,
       flow_status: "human",
