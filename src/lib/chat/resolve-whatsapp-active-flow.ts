@@ -1,6 +1,7 @@
 import { COMPROBANTE_BUTTON_IDS } from "@/lib/chat/comprobante-validation-types";
 import { flowTrace } from "@/lib/chat/flow-trace-log";
 import type { SupabaseAdmin } from "@/lib/chat/types";
+import { dentroDeGraciaCierre, eligioComboEnSesion, sorteoDelFlujo } from "@/lib/sorteos/sorteo-cierre-ventas";
 import {
   insertActiveFlowSessionRow,
   markConversationActiveSessionsEnded,
@@ -193,6 +194,38 @@ export async function syncWhatsappConversationFlowFromCatalog(
   }
 
   const targetFlow = catalog.flowCode;
+
+  /**
+   * Cambio de sorteo (se apaga el flujo viejo y se prende el nuevo): quien ya había elegido un combo
+   * del sorteo viejo y está dentro del margen de cierre (GRACIA_CIERRE_MS) sigue en ese flujo para
+   * terminar su compra (mandar el comprobante). Sin esto se lo pasaba a la bienvenida del sorteo
+   * nuevo en medio del pago.
+   */
+  if (currentFlow && currentFlow !== targetFlow) {
+    try {
+      const sOld = await sorteoDelFlujo(supabase, empresaId, currentFlow);
+      if (sOld && dentroDeGraciaCierre(sOld)) {
+        const { data: cv } = await supabase
+          .from("chat_conversations")
+          .select("active_flow_session_id")
+          .eq("id", conversationId)
+          .eq("empresa_id", empresaId)
+          .maybeSingle();
+        const sid = (cv as { active_flow_session_id?: string | null } | null)?.active_flow_session_id ?? null;
+        if (await eligioComboEnSesion(supabase, empresaId, conversationId, sid)) {
+          console.info(LOG, "resolved_active_flow", {
+            empresaId,
+            conversationId,
+            flowCode: currentFlow,
+            reason: "flujo_inactivo_compra_en_gracia_de_cierre",
+          });
+          return { flow_code: currentFlow, flow_current_node: currentNode, changed: false };
+        }
+      }
+    } catch (e) {
+      console.warn(LOG, "gracia_cierre_check_failed", { conversationId, message: String(e) });
+    }
+  }
 
   if (currentFlow === targetFlow) {
     console.info(LOG, "resolved_active_flow", {
