@@ -61,6 +61,7 @@ import {
   shouldSuppressSorteoFinalTextAfterImageOnlyTicket,
 } from "@/lib/sorteos/sorteo-ticket-delivery";
 import { readSorteoCantidadNumericFromMap } from "@/lib/sorteos/sorteo-cantidad-fields";
+import { isSorteoCantidadSaveField, parseCantidadBoletasFromText } from "@/lib/sorteos/sorteo-cantidad-text";
 import { SORTEO_TICKET_DEFAULT_STUB, type SorteoTicketDeliveryMode } from "@/lib/sorteos/sorteo-ticket-types";
 import { isSorteoFinalTicketNode } from "@/lib/chat/sorteo-final-ticket-node";
 import { matchesPurchaseIntent } from "@/lib/chat/purchase-intent";
@@ -3858,7 +3859,101 @@ export function createFlowEngine(ctx: FlowEngineContext) {
       };
     }
 
+    // Cantidad libre de boletas: se interpreta el número, se valida contra lo disponible
+    // y se calcula el total (precio por boleta × cantidad) en un solo paso.
+    let captureValue = textValue;
+    let cantidadExtraPairs: [string, string][] = [];
+    if (isSorteoCantidadSaveField(currentNode.save_as_field)) {
+      const qty = parseCantidadBoletasFromText(textValue);
+      let invalidMsg: string | null = null;
+      let precio = 0;
+      if (qty == null) {
+        invalidMsg =
+          "No pude entender la cantidad. Escribí solo el número de boletas que querés, por ejemplo: 1, 2, 5 o 10.";
+      } else {
+        const sorteoId = await getSorteoIdForChatFlow(supabase, state.empresa_id, state.flow_code);
+        if (sorteoId) {
+          const { data: sRow } = await supabase
+            .from("sorteos")
+            .select("precio_por_boleto, max_boletos, total_boletos_vendidos")
+            .eq("id", sorteoId)
+            .maybeSingle();
+          const s = sRow as {
+            precio_por_boleto?: number | string | null;
+            max_boletos?: number | null;
+            total_boletos_vendidos?: number | null;
+          } | null;
+          precio = Number(s?.precio_por_boleto ?? 0);
+          const maxB = Number(s?.max_boletos ?? 0);
+          if (maxB > 0) {
+            const disponibles = Math.max(0, maxB - Number(s?.total_boletos_vendidos ?? 0));
+            if (qty > disponibles) {
+              invalidMsg =
+                disponibles > 0
+                  ? `Solo quedan ${disponibles} boletas disponibles. Escribí una cantidad de ${disponibles} o menos.`
+                  : "Lo sentimos, ya no quedan boletas disponibles para este sorteo.";
+            }
+          }
+        }
+        if (!invalidMsg && !(precio > 0)) {
+          invalidMsg = "No pudimos calcular el total de tu compra en este momento. Intentá de nuevo en unos minutos.";
+        }
+      }
+      if (invalidMsg || qty == null) {
+        const customMsg = (currentNode as { input_invalid_message?: string | null }).input_invalid_message?.trim();
+        const msg = customMsg && qty == null ? customMsg : invalidMsg ?? "Cantidad inválida.";
+        const sendCtxQty = await getConversationSendContext(state.id);
+        const sentQty = await flowSendText(sendCtxQty, msg);
+        if (sentQty.ok) {
+          await persistOutgoingMessage({
+            conversation: state,
+            content: msg,
+            messageType: "text",
+            waMessageId: sentQty.waMessageId,
+            raw: sentQty.raw,
+            senderType: "system",
+            automationSource: "flow_engine",
+          });
+        }
+        await insertFlowEvent({
+          empresaId: state.empresa_id,
+          conversationId: state.id,
+          flowCode: state.flow_code,
+          nodeCode: currentNode.node_code,
+          flowSessionId: textFlowSid,
+          eventType: "cantidad_invalida",
+          payload: { text_value: textValue, motivo: msg },
+        });
+        return { ok: true, status: "cantidad_invalida" };
+      }
+      const total = Math.round(precio * qty);
+      captureValue = String(qty);
+      const contract = applySorteoInteractiveCommercialContract(
+        [
+          ["cantidad", String(qty)],
+          ["monto_compra", String(total)],
+          ["promo_nombre", `${qty} ${qty === 1 ? "boleta" : "boletas"}`],
+        ],
+        { label: `${qty} ${qty === 1 ? "boleta" : "boletas"}`, option_value: String(qty) }
+      );
+      cantidadExtraPairs = contract.filter(([k]) => k !== currentNode.save_as_field);
+    }
+
     if (currentNode.save_as_field) {
+      for (const [fname, fval] of cantidadExtraPairs) {
+        const { error: exErr } = await supabase.from("chat_flow_data").upsert(
+          {
+            empresa_id: state.empresa_id,
+            conversation_id: state.id,
+            flow_code: state.flow_code,
+            flow_session_id: textFlowSid,
+            field_name: fname,
+            field_value: fval,
+          },
+          { onConflict: "flow_session_id,field_name" }
+        );
+        if (exErr) return { ok: false, status: "save_text_failed", error: exErr.message };
+      }
       const { error: dataErr } = await supabase
         .from("chat_flow_data")
         .upsert(
@@ -3868,7 +3963,7 @@ export function createFlowEngine(ctx: FlowEngineContext) {
             flow_code: state.flow_code,
             flow_session_id: textFlowSid,
             field_name: currentNode.save_as_field,
-            field_value: textValue,
+            field_value: captureValue,
           },
           { onConflict: "flow_session_id,field_name" }
         );
