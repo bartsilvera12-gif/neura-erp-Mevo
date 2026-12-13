@@ -34,7 +34,10 @@ const NEG_LINE =
 /** Ventana alrededor del match para detectar prefijo monetario */
 function currencyNearFullText(text: string, start: number, end: number): boolean {
   const win = text.slice(Math.max(0, start - 45), Math.min(text.length, end + 30));
-  return /(?:gs\.?|₲|pyg)/i.test(win);
+  // Eko / Banco Familiar y otras billeteras PY muestran el importe con "₡"/"¢" (que el OCR
+  // suele leer como "$"). Sin reconocerlos, el importe real quedaba sin señal de moneda y se
+  // omitía → se auto-aprobaba sin verificar el monto (hueco: "$ 100.000" → monto no leído).
+  return /(?:gs\.?|₲|pyg|₡|¢|\$)/i.test(win);
 }
 
 function lineAtIndex(text: string, idx: number): string {
