@@ -2653,6 +2653,18 @@ export function ConversacionesClient({
                       </div>
                     </div>
                     <div className="flex flex-wrap gap-1 mt-1">
+                      {c.tag ? (
+                        <span
+                          className="text-[9px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded border"
+                          style={{
+                            color: c.tag.color ?? "#b91c1c",
+                            borderColor: `${c.tag.color ?? "#b91c1c"}66`,
+                            backgroundColor: `${c.tag.color ?? "#b91c1c"}14`,
+                          }}
+                        >
+                          {c.tag.label}
+                        </span>
+                      ) : null}
                       <span
                         className={`text-[9px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded border ${badgeEstadoClass(c.status)}`}
                       >

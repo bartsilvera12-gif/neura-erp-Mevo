@@ -49,6 +49,14 @@ export function sha256Hex(bytes: Buffer): string {
 export { MIN_OCR_REF_LENGTH_FOR_STRONG_DUPLICATE, ocrReferenceUsableForStrongDuplicate };
 
 /**
+ * Umbral de monto alto: toda compra cuyo importe esperado sea ≥ este valor (Gs) pasa por
+ * revisión humana antes de emitir el ticket, aunque el comprobante valide automáticamente.
+ */
+const MONTO_REVISION_MANUAL_DESDE_GS = 50000;
+/** Code de la etiqueta que marca la conversación como "monto alto" en la lista del inbox. */
+const MONTO_ALTO_TAG_CODE = "monto_alto_50k";
+
+/**
  * Estados en los que un hash ya visto implica “no reenviar la misma imagen” para bloqueo temprano.
  * No incluye `ocr_error`: permite reintentar OCR con el mismo archivo sin mensaje de hash duplicado.
  */
@@ -808,6 +816,53 @@ export async function runComprobanteValidationPipeline(ctx: PipelineCtx): Promis
     }
   }
 
+  // Regla de monto alto: toda compra con importe esperado ≥ umbral pasa por revisión humana
+  // antes de emitir el ticket, aunque el comprobante valide. El agente la ve etiquetada en la
+  // lista y, tras revisarla, la aprueba con "Aprobar (cerrar compra)" para recién ahí mandar el ticket.
+  let montoAltoRevision = false;
+  if (estado === "valido") {
+    let esperadoUmbral: number | null | undefined = precalcEsperadoGs;
+    if (esperadoUmbral == null) {
+      esperadoUmbral = await fetchExpectedMontoGsFromFlowSession(supabase, sid, mfPrior);
+    }
+    if (esperadoUmbral != null && esperadoUmbral >= MONTO_REVISION_MANUAL_DESDE_GS) {
+      estado = "revision_manual";
+      motivo = "monto_alto_revision_manual";
+      montoAltoRevision = true;
+      // Etiqueta visible en la lista del inbox ("Monto +50.000"): best-effort, no frena el flujo.
+      try {
+        const { data: tagRow } = await supabase
+          .from("chat_conversation_tags")
+          .select("id")
+          .eq("empresa_id", ctx.empresaId)
+          .eq("code", MONTO_ALTO_TAG_CODE)
+          .eq("is_active", true)
+          .maybeSingle();
+        const tagId = (tagRow as { id?: string } | null)?.id;
+        if (tagId) {
+          const nowIso = new Date().toISOString();
+          await supabase
+            .from("chat_conversations")
+            .update({ current_tag_id: tagId, last_tagged_at: nowIso, updated_at: nowIso })
+            .eq("id", ctx.conversationId)
+            .eq("empresa_id", ctx.empresaId);
+        }
+      } catch (e) {
+        console.warn(
+          "[sorteo-comprobante][monto-alto-tag]",
+          e instanceof Error ? e.message : String(e)
+        );
+      }
+      console.info("[sorteo-comprobante][monto-alto-revision]", {
+        empresa_id: ctx.empresaId,
+        conversation_id: ctx.conversationId,
+        flow_session_id: sid,
+        esperado_gs: esperadoUmbral,
+        umbral_gs: MONTO_REVISION_MANUAL_DESDE_GS,
+      });
+    }
+  }
+
   const validationId = await insertValidationRow(supabase, {
     empresa_id: ctx.empresaId,
     conversation_id: ctx.conversationId,
@@ -953,7 +1008,8 @@ export async function runComprobanteValidationPipeline(ctx: PipelineCtx): Promis
   }
 
   if (estado === "revision_manual") {
-    const takeover = settings.revision_manual_activar_takeover;
+    // Monto alto siempre va al agente (takeover), más allá del flag de config.
+    const takeover = settings.revision_manual_activar_takeover || montoAltoRevision;
     const manualText =
       motivo === MOTIVO_REVISION_HUELLA_OCR_DEBIL
         ? settings.messages.ocr_coincidencia_debil

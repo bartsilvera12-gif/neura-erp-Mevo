@@ -141,6 +141,8 @@ export type InboxConversation = {
   flow_code: string | null;
   /** Nodo actual del motor (`chat_conversations.flow_current_node`), si existe. */
   flow_current_node: string | null;
+  /** Etiqueta actual de la conversación (chip en la lista del inbox), si tiene una asignada. */
+  tag: { label: string; color: string | null } | null;
   channel: {
     id: string;
     type: string;
@@ -1356,6 +1358,7 @@ async function fetchChatConversationsUnsafe(
         const n = String((row as { flow_current_node?: string | null }).flow_current_node ?? "").trim();
         return n || null;
       })(),
+      tag: null,
       channel: {
         id: channelId,
         type: channelType,
