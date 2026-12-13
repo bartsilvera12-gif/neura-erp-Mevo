@@ -780,9 +780,14 @@ export async function runComprobanteValidationPipeline(ctx: PipelineCtx): Promis
     const bancoConfirmado = bankFlowResult.apply && bankFlowResult.ok;
     const sinConfirmacionFuerte = !montoConfirmado && !bancoConfirmado;
 
+    // (1) Monto obligatorio pero ilegible → revisión manual SIEMPRE que el monto no se haya
+    // confirmado, aunque el banco coincida. Que la cuenta destino coincida NO verifica el
+    // importe: se puede transferir a la cuenta correcta un monto chico y reclamar un paquete
+    // grande (caso real: ₲100.000 → 1.100 boletas / ₲11M). La coincidencia bancaria sola no
+    // alcanza para auto-aprobar cuando el monto es obligatorio y no se pudo leer.
     if (
-      sinConfirmacionFuerte &&
       settings.validar_monto_vs_flujo &&
+      !montoConfirmado &&
       montoFlowResult.audit.monto_validacion_status === "omitido_sin_ocr"
     ) {
       estado = "revision_manual";
