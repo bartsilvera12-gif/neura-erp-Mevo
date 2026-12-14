@@ -981,13 +981,22 @@ export async function finalizeSorteoOrderFromConfirmedFlowData(
   }
   const estVal = norm(mergedIn[SORTEO_COMPROBANTE_ESTADO_VALIDACION_FIELD]);
   const motVal = norm(mergedIn[SORTEO_COMPROBANTE_MOTIVO_VALIDACION_FIELD]);
-  const estadoPermiteCierre =
-    !estVal || estVal === "valido" || estVal === "aprobado_manual";
-  if (estVal && !estadoPermiteCierre) {
+  // Compras de monto alto (≥ ₲50.000) requieren aprobación HUMANA antes de crear entrada+cupones:
+  // el `valido` automático del comprobante NO alcanza (sí lo hace `aprobado_manual`, que setea el
+  // agente al revisar). Cierra el hueco de órdenes que generaban boletas con una validación
+  // `valido` —incluso vieja o de otra vía— sin pasar por la revisión de montos altos.
+  const MONTO_ALTO_REQUIERE_APROBACION_GS = 50000;
+  const { montoCompra: montoAltoCheck } = parseSorteoPricingFromFlowData(mergedIn);
+  const esMontoAlto =
+    montoAltoCheck != null && montoAltoCheck >= MONTO_ALTO_REQUIERE_APROBACION_GS;
+  const estadoPermiteCierre = esMontoAlto
+    ? estVal === "aprobado_manual"
+    : !estVal || estVal === "valido" || estVal === "aprobado_manual";
+  if (!estadoPermiteCierre) {
     return {
       ok: true,
       skipped: true,
-      reason: "comprobante_no_validado",
+      reason: esMontoAlto ? "monto_alto_requiere_aprobacion_manual" : "comprobante_no_validado",
       comprobanteEstado: estVal,
       comprobanteMotivo: motVal || undefined,
     };
