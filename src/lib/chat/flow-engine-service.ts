@@ -2353,6 +2353,21 @@ export function createFlowEngine(ctx: FlowEngineContext) {
         }
       }
 
+      // Sin combo exacto: si hay un combo de 1 boleta, su monto es el precio unitario y el
+      // comprobante vale floor(monto / precio) boletas solo si es múltiplo exacto
+      // (flujo de precio fijo: "Cada boleta 10.000", pagó 20.000 → 2 boletas).
+      if (detectedGs != null && !comboPorMonto.has(detectedGs)) {
+        const unitarios = [...comboPorMonto.entries()].filter(([, c]) => c.cantidad === 1).map(([m]) => m);
+        const precioUnit = unitarios.length === 1 ? unitarios[0] : null;
+        if (precioUnit != null && precioUnit > 0 && detectedGs % precioUnit === 0) {
+          const q = detectedGs / precioUnit;
+          if (q >= 1 && q <= 500) {
+            comboPorMonto.set(detectedGs, { cantidad: q, label: `${q} ${q === 1 ? "boleta" : "boletas"}` });
+            montosCombo.add(detectedGs);
+          }
+        }
+      }
+
       const matchOk = detectedGs != null && comboPorMonto.has(detectedGs);
 
       if (!matchOk) {
