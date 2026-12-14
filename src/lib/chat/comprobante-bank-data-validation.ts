@@ -258,6 +258,14 @@ function countPairwiseMatches(expected: DatosBancariosEsperadosConfig, ocr: Bank
   return m;
 }
 
+/** ¿La cuenta o el alias esperados aparecen en algún campo leído del comprobante? */
+function cuentaOAliasCoincide(expected: DatosBancariosEsperadosConfig, ocr: BankDetailsOcr): boolean {
+  const fields = [ocr.titular, ocr.numero_cuenta, ocr.alias].map((f) => (f ?? "").trim()).filter(Boolean);
+  if (expected.numero_cuenta.trim() && fields.some((f) => cuentaMatches(expected.numero_cuenta, f))) return true;
+  if (expected.alias.trim() && fields.some((f) => aliasMatches(expected.alias, f))) return true;
+  return false;
+}
+
 export type ValidateReceiptBankDataResult =
   | { apply: false; audit: BankValidationAudit }
   | { apply: true; ok: true; audit: BankValidationAudit }
@@ -317,7 +325,12 @@ export function validateReceiptBankDataAgainstExpected(
 
   const minCfg = Math.max(1, Math.min(3, Math.trunc(settings.min_coincidencias_bancarias) || 1));
   const minReq = Math.min(minCfg, nExp);
-  const matches = countPairwiseMatches(exp, ocr);
+  let matches = countPairwiseMatches(exp, ocr);
+  // El nombre solo no alcanza si hay cuenta o alias configurados: un pago a una cuenta vieja
+  // del mismo titular (o a un homónimo) pasaba con 1 coincidencia por el nombre.
+  if (matches > 0 && (exp.numero_cuenta.trim() || exp.alias.trim()) && !cuentaOAliasCoincide(exp, ocr)) {
+    matches = 0;
+  }
 
   const auditFull: BankValidationAudit = {
     bank_val_titular_esperado: exp.titular.trim() || null,

@@ -2321,18 +2321,39 @@ export function createFlowEngine(ctx: FlowEngineContext) {
         "sorteo_monto_opcion",
       ]);
       const montosCombo = new Set<number>();
+      /** monto → cantidad de boletas y nombre del combo, para cambiar el paquete entero y no solo el monto. */
+      const comboPorMonto = new Map<number, { cantidad: number; label: string }>();
+      const cantidadKeysLower = ["cantidad_boletos", "cantidad", "sorteo_cantidad_opcion"];
       for (const o of (opts ?? []) as Array<{ option_payload: unknown; label?: string | null }>) {
         const pl = (o.option_payload ?? {}) as Record<string, unknown>;
+        const plLower = new Map(Object.entries(pl).map(([k, v]) => [k.trim().toLowerCase(), v]));
+        let cantidadOpt: number | null = null;
+        for (const ck of cantidadKeysLower) {
+          const d = String(plLower.get(ck) ?? "").replace(/\D/g, "");
+          const q = d ? Number(d) : NaN;
+          if (Number.isFinite(q) && q > 0) {
+            cantidadOpt = Math.round(q);
+            break;
+          }
+        }
         for (const [k, v] of Object.entries(pl)) {
           if (!montoKeysLower.has(k.trim().toLowerCase())) continue;
           const digits = String(v ?? "").replace(/\D/g, "");
           if (!digits) continue;
           const n = Number(digits);
-          if (Number.isFinite(n) && n > 0) montosCombo.add(Math.round(n));
+          if (!Number.isFinite(n) || n <= 0) continue;
+          const m = Math.round(n);
+          // Sin cantidad en el payload no se puede cambiar el combo sin dejar boletas de más.
+          if (cantidadOpt == null) continue;
+          montosCombo.add(m);
+          if (!comboPorMonto.has(m)) {
+            const promo = String(plLower.get("promo_nombre") ?? "").trim();
+            comboPorMonto.set(m, { cantidad: cantidadOpt, label: promo || (o.label ?? "").trim() });
+          }
         }
       }
 
-      const matchOk = detectedGs != null && montosCombo.has(detectedGs);
+      const matchOk = detectedGs != null && comboPorMonto.has(detectedGs);
 
       if (!matchOk) {
         const disponibles = [...montosCombo].sort((a, b) => a - b);
@@ -2390,21 +2411,37 @@ export function createFlowEngine(ctx: FlowEngineContext) {
       }
 
       const nuevoMontoStr = String(detectedGs);
-      const upsertRows = ["monto", "monto_compra", "monto_promocional", "sorteo_monto_opcion"].map(
-        (fn) => ({
-          empresa_id: state.empresa_id,
-          conversation_id: state.id,
-          flow_code: state.flow_code as string,
-          flow_session_id: sidCc,
-          field_name: fn,
-          field_value: nuevoMontoStr,
-        })
-      );
+      const comboNuevo = comboPorMonto.get(detectedGs)!;
+      const nuevaCantidadStr = String(comboNuevo.cantidad);
+      // Antes solo se pisaba el monto y la orden salía con la cantidad vieja
+      // (eligió 2 boletas, pagó 10.000, "Otra boleta" → orden de 2 boletas validada contra 10.000).
+      const camposCombo: Array<[string, string]> = [
+        ...["monto", "monto_compra", "monto_promocional", "sorteo_monto_opcion", "sorteo_snap_monto"].map(
+          (fn) => [fn, nuevoMontoStr] as [string, string]
+        ),
+        ...["cantidad", "cantidad_boletos", "sorteo_cantidad_opcion", "sorteo_snap_cantidad"].map(
+          (fn) => [fn, nuevaCantidadStr] as [string, string]
+        ),
+        ...(comboNuevo.label
+          ? ["promo_nombre", "sorteo_snap_promo_nombre", "sorteo_promo_nombre"].map(
+              (fn) => [fn, comboNuevo.label] as [string, string]
+            )
+          : []),
+      ];
+      const upsertRows = camposCombo.map(([fn, val]) => ({
+        empresa_id: state.empresa_id,
+        conversation_id: state.id,
+        flow_code: state.flow_code as string,
+        flow_session_id: sidCc,
+        field_name: fn,
+        field_value: val,
+      }));
       await supabase
         .from("chat_flow_data")
         .upsert(upsertRows, { onConflict: "flow_session_id,field_name" });
 
-      const body = `Cambiamos tu paquete a Gs. ${detectedGs.toLocaleString("es-PY")}. Por favor, reenviá el mismo comprobante para confirmar la compra.`;
+      const cantTxt = `${comboNuevo.cantidad} ${comboNuevo.cantidad === 1 ? "boleta" : "boletas"}`;
+      const body = `Cambiamos tu paquete a ${cantTxt} (Gs. ${detectedGs.toLocaleString("es-PY")}). Por favor, reenviá el mismo comprobante para confirmar la compra.`;
       const stCc = await flowSendText(sendCtxCc, body);
       if (stCc.ok) {
         await persistOutgoingMessage({
@@ -2428,6 +2465,7 @@ export function createFlowEngine(ctx: FlowEngineContext) {
         payload: {
           monto_anterior_esperado_gs: lastValRow?.monto_validacion_esperado_gs ?? null,
           monto_nuevo_esperado_gs: detectedGs,
+          cantidad_nueva: comboNuevo.cantidad,
           validation_id_previa: lastValRow?.id ?? null,
         },
       });
