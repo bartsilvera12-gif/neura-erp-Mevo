@@ -201,8 +201,13 @@ async function pgFetchConversationsWithColumns(
     flow_code, flow_current_node, flow_status, human_taken_over, active_flow_session_id, current_tag_id
   `;
   const cols = variant === "full" ? colsFull : variant === "legacy" ? colsLegacy : colsMin;
+  const tagsTable = quoteSchemaTable(schema, "chat_conversation_tags");
+  // La etiqueta (chip "Monto +50.000" en el inbox) se trae directo acá por subquery, en vez de
+  // un fetch por lote aparte (que podía fallar silenciosamente al bindear el array de uuids).
   const q = `
-    SELECT ${cols}
+    SELECT ${cols},
+      (SELECT t.label FROM ${tagsTable} t WHERE t.id = current_tag_id AND t.is_active = true) AS tag_label,
+      (SELECT t.color FROM ${tagsTable} t WHERE t.id = current_tag_id AND t.is_active = true) AS tag_color
     FROM ${qt}
     WHERE ${whereSql}
     ORDER BY last_message_at DESC NULLS LAST
@@ -770,35 +775,6 @@ export async function fetchChatConversationsFromTenantPg(
     }
   }
 
-  const tagIds = [
-    ...new Set(
-      list
-        .map((c) => (c.current_tag_id as string | null | undefined)?.trim())
-        .filter((x): x is string => Boolean(x && x.length > 0))
-    ),
-  ];
-  let tagById: Record<string, { label: string; color: string | null }> = {};
-  if (tagIds.length > 0) {
-    try {
-      const tq = quoteSchemaTable(sch, "chat_conversation_tags");
-      const tr = await pool.query(
-        `SELECT id::text, label::text, color::text FROM ${tq}
-         WHERE empresa_id = $1::uuid AND id = ANY($2::uuid[]) AND is_active = true`,
-        [empresa_id, tagIds]
-      );
-      tagById = Object.fromEntries(
-        (tr.rows ?? [])
-          .filter((r: { label?: string | null }) => Boolean(r.label && String(r.label).trim()))
-          .map((r: { id?: string; label?: string | null; color?: string | null }) => [
-            String(r.id ?? ""),
-            { label: String(r.label ?? "").trim(), color: r.color ?? null },
-          ])
-      );
-    } catch {
-      console.warn("[fetchChatConversations] chat_conversation_tags pg batch falló");
-    }
-  }
-
   let agentUsuarioById: Record<string, string> = {};
   if (assignedAgentIds.length > 0) {
     try {
@@ -929,8 +905,10 @@ export async function fetchChatConversationsFromTenantPg(
         return n || null;
       })(),
       tag: (() => {
-        const tid = (row.current_tag_id as string | null | undefined)?.trim();
-        return tid ? tagById[tid] ?? null : null;
+        const lbl = (row.tag_label as string | null | undefined)?.trim();
+        if (!lbl) return null;
+        const col = (row.tag_color as string | null | undefined)?.trim() || null;
+        return { label: lbl, color: col };
       })(),
       channel: {
         id: channelId,
