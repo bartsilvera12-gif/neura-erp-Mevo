@@ -817,3 +817,39 @@ export async function tryHandleCampaignButtonAction(params: {
     rawPayload: params.rawPayload,
   });
 }
+
+
+/** Prefijo de los botones de encuestas enviadas sin plantilla (dentro de las 24 h, por script). */
+export const ENCUESTA_BUTTON_PREFIX = "encuesta_";
+const ENCUESTA_GRACIAS = "¡Gracias por tu respuesta! 🙌";
+
+/**
+ * Encuesta enviada como mensaje interactivo (no campaña): al tocar un botón `encuesta_*` se agradece
+ * y el bot no sigue el flujo con ese toque. Si el cliente vuelve a escribir, sigue el flujo normal.
+ */
+export async function responderEncuestaInteractiva(params: {
+  supabase: SupabaseAdmin;
+  empresaId: string;
+  conversationId: string;
+  buttonId: string;
+}): Promise<void> {
+  const ctx = await resolveOutboundTextContextFromConversationId(
+    params.supabase,
+    params.conversationId,
+    params.empresaId
+  );
+  const send = await sendOutboundTextMessage(ctx, ENCUESTA_GRACIAS);
+  if (!send.ok) {
+    console.warn(LOG_ER, { conversation_id: params.conversationId, encuesta: params.buttonId, error: send.error ?? "send_failed" });
+    return;
+  }
+  await persistOutgoingChatMessage(params.supabase as unknown as AppSupabaseClient, {
+    conversation: { id: params.conversationId, empresa_id: params.empresaId },
+    content: ENCUESTA_GRACIAS,
+    messageType: "text",
+    waMessageId: send.waMessageId ?? null,
+    raw: { source: "encuesta_interactiva", button_id: params.buttonId },
+    senderType: "system",
+    automationSource: "campaign_button_action",
+  });
+}

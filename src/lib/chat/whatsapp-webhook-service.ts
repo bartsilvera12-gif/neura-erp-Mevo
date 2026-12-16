@@ -49,7 +49,11 @@ import { normalizeWaPhone } from "@/lib/chat/wa-phone";
 import { applySorteoReferralToActiveSession } from "@/lib/sorteos/referral-attribution";
 import { decidirCierreParaInbound, mensajeVentasCerradas } from "@/lib/sorteos/sorteo-cierre-ventas";
 import { markCampaignReplyFromInbound } from "@/lib/campaigns/campaign-inbound-hook";
-import { executeCampaignButtonActionForMatchedRecipient } from "@/lib/campaigns/campaign-button-action-service";
+import {
+  ENCUESTA_BUTTON_PREFIX,
+  executeCampaignButtonActionForMatchedRecipient,
+  responderEncuestaInteractiva,
+} from "@/lib/campaigns/campaign-button-action-service";
 import {
   createServiceRoleClientWithDbSchema,
   fetchDataSchemaForEmpresaId,
@@ -1467,6 +1471,33 @@ export async function processInboundWebhookValue(
           campaignButtonSilenced = btnRes.silenced === true;
         } catch (e) {
           console.warn("[campaign-button-action][webhook]", e instanceof Error ? e.message : String(e));
+        }
+      }
+
+      {
+        const encuestaBtnId = String(
+          (msg.interactive as { button_reply?: { id?: string } } | undefined)?.button_reply?.id ?? ""
+        ).trim();
+        if (
+          !campaignButtonSilenced &&
+          isButtonReplyInteractive &&
+          encuestaBtnId.startsWith(ENCUESTA_BUTTON_PREFIX)
+        ) {
+          // Reintentos de Meta del mismo toque: agradecer una sola vez.
+          if (!messageAlreadyExists) {
+            try {
+              await responderEncuestaInteractiva({
+                supabase,
+                empresaId,
+                conversationId,
+                buttonId: encuestaBtnId,
+              });
+            } catch (e) {
+              console.warn("[encuesta][webhook]", e instanceof Error ? e.message : String(e));
+            }
+          }
+          campaignButtonSilenced = true;
+          campaignButtonSuppressFlowInteractive = true;
         }
       }
 
