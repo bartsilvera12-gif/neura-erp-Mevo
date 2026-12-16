@@ -5,7 +5,7 @@ import { requireCampanasApiAccess } from "@/lib/campaigns/campaign-auth";
 
 type RouteCtx = { params: Promise<{ id: string }> };
 
-const ACTION_TYPES = new Set(["none", "start_flow", "send_text"]);
+const ACTION_TYPES = new Set(["none", "start_flow", "send_text", "silencio"]);
 
 export async function GET(request: NextRequest, ctx: RouteCtx) {
   const auth = await requireCampanasApiAccess(request);
@@ -119,7 +119,7 @@ export async function PUT(request: NextRequest, ctx: RouteCtx) {
     const ts = new Date().toISOString();
     for (const r of rows) {
       const button_id = String(r.button_id).trim();
-      const action_type = String(r.action_type).trim() as "none" | "start_flow" | "send_text";
+      const action_type = String(r.action_type).trim() as "none" | "start_flow" | "send_text" | "silencio";
       const patch = {
         empresa_id: auth.empresaId,
         campaign_id: campaignId,
@@ -133,7 +133,9 @@ export async function PUT(request: NextRequest, ctx: RouteCtx) {
             ? String(r.start_node_code).trim()
             : null,
         text_body:
-          action_type === "send_text" ? String(r.text_body ?? "").trim().slice(0, 4096) : null,
+          action_type === "send_text" || action_type === "silencio"
+            ? String(r.text_body ?? "").trim().slice(0, 4096) || null
+            : null,
         metadata:
           r.metadata && typeof r.metadata === "object" && !Array.isArray(r.metadata)
             ? r.metadata

@@ -30,12 +30,14 @@ function mergeTemplateWithSavedButtonActions(
       saved.find((x) => x.button_id === t.suggested_button_id) ??
       saved.find((x) => (x.button_label ?? "").trim() === t.label);
     const rawAt = String(s?.action_type ?? "none").trim();
-    const action_type: "none" | "start_flow" | "send_text" =
+    const action_type: "none" | "start_flow" | "send_text" | "silencio" =
       rawAt === "start_flow"
         ? "start_flow"
         : rawAt === "send_text"
           ? "send_text"
-          : "none";
+          : rawAt === "silencio"
+            ? "silencio"
+            : "none";
     return {
       button_id: (s?.button_id ?? t.suggested_button_id).trim(),
       button_label: t.label,
@@ -258,7 +260,7 @@ export default function CampanasDetailClient({
     Array<{
       button_id: string;
       button_label: string;
-      action_type: "none" | "start_flow" | "send_text";
+      action_type: "none" | "start_flow" | "send_text" | "silencio";
       flow_code: string;
       start_node_code: string;
       text_body: string;
@@ -351,7 +353,10 @@ export default function CampanasDetailClient({
               r.action_type === "start_flow" && r.start_node_code.trim()
                 ? r.start_node_code.trim()
                 : null,
-            text_body: r.action_type === "send_text" ? r.text_body.trim() : null,
+            text_body:
+              r.action_type === "send_text" || r.action_type === "silencio"
+                ? r.text_body.trim() || null
+                : null,
           })),
         }),
       });
@@ -1005,6 +1010,7 @@ export default function CampanasDetailClient({
                     <option value="none">Sin acción adicional</option>
                     <option value="start_flow">Iniciar flujo</option>
                     <option value="send_text">Enviar texto</option>
+                    <option value="silencio">Encuesta: agradecer y no seguir el flujo</option>
                   </select>
                 </label>
                 {row.action_type === "start_flow" ? (
@@ -1059,9 +1065,11 @@ export default function CampanasDetailClient({
                     </label>
                   </div>
                 ) : null}
-                {row.action_type === "send_text" ? (
+                {row.action_type === "send_text" || row.action_type === "silencio" ? (
                   <label className="mt-2 block text-xs text-slate-600">
-                    Texto a enviar
+                    {row.action_type === "silencio"
+                      ? "Respuesta corta (opcional, ej. ¡Gracias por tu respuesta!). El bot no sigue el flujo con este toque; si el cliente vuelve a escribir, sí."
+                      : "Texto a enviar"}
                     <textarea
                       className="mt-1 w-full rounded border border-slate-300 px-2 py-1 text-sm disabled:bg-slate-100"
                       disabled={lockButtonActionsSection}

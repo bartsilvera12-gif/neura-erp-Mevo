@@ -1424,6 +1424,8 @@ export async function processInboundWebhookValue(
       }
 
       let campaignButtonSuppressFlowInteractive = false;
+      /** Botón de campaña con acción "silencio" (encuestas): este mensaje no dispara nada del bot. */
+      let campaignButtonSilenced = false;
       const rawInboundPayload = msg as unknown as Record<string, unknown>;
       const msgTypeLower = String(msg.type ?? "").trim().toLowerCase();
       const isButtonReplyInteractive =
@@ -1462,6 +1464,7 @@ export async function processInboundWebhookValue(
             rawPayload: rawInboundPayload,
           });
           campaignButtonSuppressFlowInteractive = btnRes.handled;
+          campaignButtonSilenced = btnRes.silenced === true;
         } catch (e) {
           console.warn("[campaign-button-action][webhook]", e instanceof Error ? e.message : String(e));
         }
@@ -1499,7 +1502,7 @@ export async function processInboundWebhookValue(
       }
 
       let businessAutomationResult = { sentWelcome: false, sentAwayMessage: false };
-      try {
+      if (!campaignButtonSilenced) try {
         businessAutomationResult = await runWhatsappBusinessAutomationAfterInbound({
           supabase,
           empresaId,
@@ -1672,7 +1675,7 @@ export async function processInboundWebhookValue(
         const enBot =
           !convState.human_taken_over &&
           String(convState.flow_status ?? "bot").trim().toLowerCase() !== "human";
-        if (enBot && !keywordHandoffPendingConfirmation) {
+        if (enBot && !keywordHandoffPendingConfirmation && !campaignButtonSilenced) {
           try {
             const cierre = await decidirCierreParaInbound({
               supabase,
@@ -1724,7 +1727,9 @@ export async function processInboundWebhookValue(
         }
       }
 
-      if (ventasCerradasSkip) {
+      if (campaignButtonSilenced) {
+        console.info(logW, "skip_flow_engine_campaign_silencio", { conversationId });
+      } else if (ventasCerradasSkip) {
         // Ya se avisó (o se avisó hace poco): no se presenta ningún nodo del flujo.
       } else if (skipFlowForBusinessAutomation) {
         console.info(logW, "skip_flow_engine_business_automation", {

@@ -35,7 +35,8 @@ export type CampaignButtonActionRow = {
   campaign_id: string;
   button_id: string;
   button_label: string | null;
-  action_type: "none" | "start_flow" | "send_text";
+  /** silencio: el toque se registra y el bot NO contesta (encuestas). El próximo mensaje del cliente sigue normal. */
+  action_type: "none" | "start_flow" | "send_text" | "silencio";
   flow_code: string | null;
   start_node_code: string | null;
   text_body: string | null;
@@ -334,7 +335,7 @@ export async function executeCampaignButtonActionForMatchedRecipient(params: {
   inboundAtIso: string;
   waMessageId?: string | null;
   rawPayload: Record<string, unknown>;
-}): Promise<{ handled: boolean }> {
+}): Promise<{ handled: boolean; silenced?: boolean }> {
   const buttonId = inboundButtonReplyIdFromRaw(params.rawPayload);
   const buttonTitle = inboundButtonReplyTitle(params.rawPayload);
   const plainText = inboundPlainTextBody(params.rawPayload);
@@ -430,8 +431,66 @@ export async function executeCampaignButtonActionForMatchedRecipient(params: {
       action_type: action.action_type,
     });
     return {
-      handled: action.action_type === "start_flow" || action.action_type === "send_text",
+      handled:
+        action.action_type === "start_flow" ||
+        action.action_type === "send_text" ||
+        action.action_type === "silencio",
+      silenced: action.action_type === "silencio",
     };
+  }
+
+  if (action.action_type === "silencio") {
+    // Encuestas: a lo sumo un texto corto (p. ej. "¡Gracias!"); ni flujo, ni bienvenida, ni pase al
+    // inbox. A diferencia de send_text, la conversación queda en el bot: si el cliente vuelve a
+    // escribir, sigue el flujo normal.
+    const gracias = String(action.text_body ?? "").trim();
+    let outboundOk: boolean | null = null;
+    if (gracias) {
+      const ctx = await resolveOutboundTextContextFromConversationId(
+        params.supabase,
+        params.conversationId,
+        params.empresaId
+      );
+      const send = await sendOutboundTextMessage(ctx, gracias.slice(0, 4096));
+      outboundOk = send.ok;
+      if (send.ok) {
+        await persistOutgoingChatMessage(params.supabase as unknown as AppSupabaseClient, {
+          conversation: { id: params.conversationId, empresa_id: params.empresaId },
+          content: gracias.slice(0, 4096),
+          messageType: "text",
+          waMessageId: send.waMessageId ?? null,
+          raw: {
+            source: "campaign_button_action",
+            campaign_id: params.campaignId,
+            button_id: logicalButtonId,
+          },
+          senderType: "system",
+          automationSource: "campaign_button_action",
+        });
+      } else {
+        console.warn(LOG_ER, {
+          empresa_id: params.empresaId,
+          campaign_id: params.campaignId,
+          error: send.error ?? "send_failed",
+        });
+      }
+    }
+    await params.supabase.from("chat_campaign_events").insert({
+      empresa_id: params.empresaId,
+      campaign_id: params.campaignId,
+      recipient_id: params.recipientId,
+      event_type: "campaign_button_action_executed",
+      event_payload_json: {
+        action_type: "silencio",
+        outbound_ok: outboundOk,
+        button_id: logicalButtonId,
+        button_title: buttonTitle,
+        conversation_id: params.conversationId,
+        wa_message_id: params.waMessageId ?? null,
+        idempotency_key: idempotencyKey,
+      },
+    });
+    return { handled: true, silenced: true };
   }
 
   try {
