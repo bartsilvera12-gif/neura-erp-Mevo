@@ -852,4 +852,37 @@ export async function responderEncuestaInteractiva(params: {
     senderType: "system",
     automationSource: "campaign_button_action",
   });
+
+  // Que el próximo mensaje arranque el flujo desde la bienvenida (como tras terminar una compra).
+  // Excepción: si estaba por mandar el comprobante (nodo image_input), no le borramos la compra.
+  const { data: conv } = await params.supabase
+    .from("chat_conversations")
+    .select("flow_code, flow_current_node")
+    .eq("id", params.conversationId)
+    .eq("empresa_id", params.empresaId)
+    .maybeSingle();
+  const flowCode = (conv as { flow_code?: string | null } | null)?.flow_code ?? null;
+  const nodeCode = (conv as { flow_current_node?: string | null } | null)?.flow_current_node ?? null;
+  if (flowCode && nodeCode) {
+    const { data: node } = await params.supabase
+      .from("chat_flow_nodes")
+      .select("node_type")
+      .eq("empresa_id", params.empresaId)
+      .eq("flow_code", flowCode)
+      .eq("node_code", nodeCode)
+      .maybeSingle();
+    if ((node as { node_type?: string } | null)?.node_type === "image_input") return;
+  }
+  await markConversationActiveSessionsEnded(
+    params.supabase,
+    params.empresaId,
+    params.conversationId,
+    "abandoned",
+    `encuesta:${params.buttonId}`
+  );
+  await params.supabase
+    .from("chat_conversations")
+    .update({ active_flow_session_id: null, flow_current_node: null, updated_at: new Date().toISOString() })
+    .eq("id", params.conversationId)
+    .eq("empresa_id", params.empresaId);
 }
