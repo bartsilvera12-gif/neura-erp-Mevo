@@ -940,7 +940,35 @@ export async function processInboundWebhookValue(
       /** Takeover por palabra/botón genérico: mensaje de confirmación tras persistir el entrante. */
       let keywordHandoffPendingConfirmation = false;
 
+      /**
+       * Compra en revisión manual (p. ej. monto ≥ 50.000) sin aprobar: ningún reinicio del flujo.
+       * Antes un "Hola" del cliente mientras esperaba le sacaba el chat al asesor y le arrancaba
+       * una compra nueva; la pagada dejaba de figurar como pendiente.
+       */
+      let revisionManualPendiente = false;
+      {
+        const sidRev =
+          (existingConv as { active_flow_session_id?: string | null }).active_flow_session_id ?? null;
+        if (sidRev) {
+          const { data: revRow } = await supabase
+            .from("chat_comprobante_validaciones")
+            .select("estado_validacion")
+            .eq("empresa_id", empresaId)
+            .eq("conversation_id", conversationId)
+            .eq("flow_session_id", sidRev)
+            .order("created_at", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+          revisionManualPendiente =
+            (revRow as { estado_validacion?: string } | null)?.estado_validacion === "revision_manual";
+        }
+        if (revisionManualPendiente) {
+          console.info(CONV_LOG, "revision_manual_pendiente_sin_reinicio", { conversationId });
+        }
+      }
+
       const restartKeywordMatch =
+        !revisionManualPendiente &&
         message_type === "text"
           ? matchesConversationRestartKeyword(content, channelWakeConfig, {
               channelId,
@@ -989,7 +1017,7 @@ export async function processInboundWebhookValue(
        * Intención de compra / reinicio suave (keywords por `chat_flows.flow_config`), p. ej. “boletos”, “quiero comprar”.
        * No sustituye al reinicio por hola/menú/iniciar (rama anterior). Si no hubo match ahí, evaluamos aquí.
        */
-      if (!restartKeywordMatch && message_type === "text") {
+      if (!restartKeywordMatch && !revisionManualPendiente && message_type === "text") {
         const pi = await maybeRestartForPurchaseIntent(supabase, empresaId, conversationId, {
           messageType: message_type,
           content,
@@ -1038,7 +1066,7 @@ export async function processInboundWebhookValue(
         });
       }
 
-      if (!startedInHumanMode) {
+      if (!startedInHumanMode && !revisionManualPendiente) {
         if (!restartedThisMessage) {
           const fc = convFlow?.trim() || null;
           const nc = convNode?.trim() || null;
@@ -1813,6 +1841,7 @@ export async function processInboundWebhookValue(
           // Solo el PRIMER procesamiento de un interactivo puede disparar reinicio.
           if (
             interactiveResult.status === "invalid_button_restart_intent" &&
+            !revisionManualPendiente &&
             !messageAlreadyExists &&
             !restartedThisMessage &&
             !convHuman &&

@@ -857,12 +857,26 @@ export async function responderEncuestaInteractiva(params: {
   // Excepción: si estaba por mandar el comprobante (nodo image_input), no le borramos la compra.
   const { data: conv } = await params.supabase
     .from("chat_conversations")
-    .select("flow_code, flow_current_node")
+    .select("flow_code, flow_current_node, active_flow_session_id")
     .eq("id", params.conversationId)
     .eq("empresa_id", params.empresaId)
     .maybeSingle();
   const flowCode = (conv as { flow_code?: string | null } | null)?.flow_code ?? null;
   const nodeCode = (conv as { flow_current_node?: string | null } | null)?.flow_current_node ?? null;
+  const sidEnc = (conv as { active_flow_session_id?: string | null } | null)?.active_flow_session_id ?? null;
+  if (sidEnc) {
+    // Compra en revisión manual sin aprobar: no se toca la sesión.
+    const { data: revRow } = await params.supabase
+      .from("chat_comprobante_validaciones")
+      .select("estado_validacion")
+      .eq("empresa_id", params.empresaId)
+      .eq("conversation_id", params.conversationId)
+      .eq("flow_session_id", sidEnc)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if ((revRow as { estado_validacion?: string } | null)?.estado_validacion === "revision_manual") return;
+  }
   if (flowCode && nodeCode) {
     const { data: node } = await params.supabase
       .from("chat_flow_nodes")
