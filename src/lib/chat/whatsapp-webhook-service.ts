@@ -51,7 +51,9 @@ import { decidirCierreParaInbound, mensajeVentasCerradas } from "@/lib/sorteos/s
 import { markCampaignReplyFromInbound } from "@/lib/campaigns/campaign-inbound-hook";
 import {
   ENCUESTA_BUTTON_PREFIX,
+  esBotonComprarBoletas,
   executeCampaignButtonActionForMatchedRecipient,
+  iniciarCompraEnNodoCantidad,
   responderEncuestaInteractiva,
 } from "@/lib/campaigns/campaign-button-action-service";
 import {
@@ -1527,6 +1529,31 @@ export async function processInboundWebhookValue(
           campaignButtonSilenced = true;
           campaignButtonSuppressFlowInteractive = true;
         }
+      }
+
+      // Botón "Comprar boletas" de una plantilla mandada por script: directo a "¿Cuántas boletas?".
+      if (
+        !campaignButtonSilenced &&
+        !campaignButtonSuppressFlowInteractive &&
+        !revisionManualPendiente &&
+        (isMetaButtonMessage || isButtonReplyInteractive) &&
+        esBotonComprarBoletas(rawInboundPayload)
+      ) {
+        if (!messageAlreadyExists) {
+          try {
+            const okCompra = await iniciarCompraEnNodoCantidad({
+              supabase,
+              empresaId,
+              conversationId,
+              preferFlowCode: convFlow,
+            });
+            console.info(CONV_LOG, "boton_comprar_boletas", { conversationId, ok: okCompra });
+          } catch (e) {
+            console.warn("[comprar-boletas][webhook]", e instanceof Error ? e.message : String(e));
+          }
+        }
+        campaignButtonSilenced = true;
+        campaignButtonSuppressFlowInteractive = true;
       }
 
       {

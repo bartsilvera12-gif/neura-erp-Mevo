@@ -12,6 +12,7 @@ import {
   getFirstActiveNodeCodeForFlow,
   isFlowKnownAndActiveInCatalog,
   isNodeActiveInFlow,
+  listActiveWhatsappFlowsForEmpresa,
 } from "@/lib/chat/resolve-whatsapp-active-flow";
 import {
   resolveOutboundTextContextFromConversationId,
@@ -899,4 +900,87 @@ export async function responderEncuestaInteractiva(params: {
     .update({ active_flow_session_id: null, flow_current_node: null, updated_at: new Date().toISOString() })
     .eq("id", params.conversationId)
     .eq("empresa_id", params.empresaId);
+}
+
+
+/** Botón "Comprar boletas" de plantillas mandadas por script (sin campaña del ERP). */
+export const COMPRAR_BOLETAS_BUTTON_TEXTS = ["comprar boletas"];
+
+export function esBotonComprarBoletas(raw: Record<string, unknown>): boolean {
+  const t = (inboundButtonReplyTitle(raw) ?? inboundButtonReplyIdFromRaw(raw) ?? "").trim().toLowerCase();
+  return COMPRAR_BOLETAS_BUTTON_TEXTS.includes(t.replace(/\s+/g, " "));
+}
+
+/**
+ * Arranca una compra nueva salteando bienvenida y "+18": va directo al nodo que pregunta la
+ * cantidad (save_as_field = cantidad) del flujo activo. El toque del cliente abre la ventana de
+ * 24 h, así que el bot ya puede escribirle.
+ */
+export async function iniciarCompraEnNodoCantidad(params: {
+  supabase: SupabaseAdmin;
+  empresaId: string;
+  conversationId: string;
+  preferFlowCode: string | null;
+}): Promise<boolean> {
+  let fc = (params.preferFlowCode ?? "").trim();
+  if (!fc || !(await isFlowKnownAndActiveInCatalog(params.supabase, params.empresaId, fc))) {
+    const cat = await listActiveWhatsappFlowsForEmpresa(params.supabase, params.empresaId);
+    fc = cat.kind === "single" ? cat.flowCode : "";
+  }
+  if (!fc) return false;
+
+  const { data: nodo } = await params.supabase
+    .from("chat_flow_nodes")
+    .select("node_code")
+    .eq("empresa_id", params.empresaId)
+    .eq("flow_code", fc)
+    .eq("is_active", true)
+    .eq("save_as_field", "cantidad")
+    .order("sort_order", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  const nodeCode =
+    String((nodo as { node_code?: string } | null)?.node_code ?? "").trim() ||
+    (await getFirstActiveNodeCodeForFlow(params.supabase, params.empresaId, fc)) ||
+    "inicio";
+
+  await markConversationActiveSessionsEnded(
+    params.supabase,
+    params.empresaId,
+    params.conversationId,
+    "restarted",
+    "boton_comprar_boletas"
+  );
+  const newSid = await insertActiveFlowSessionRow(
+    params.supabase,
+    params.empresaId,
+    params.conversationId,
+    fc
+  );
+  if (!newSid) return false;
+  const { error: upErr } = await params.supabase
+    .from("chat_conversations")
+    .update({
+      flow_code: fc,
+      flow_current_node: nodeCode,
+      flow_status: "bot",
+      human_taken_over: false,
+      active_flow_session_id: newSid,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", params.conversationId)
+    .eq("empresa_id", params.empresaId);
+  if (upErr) return false;
+  await params.supabase.from("chat_flow_events").insert({
+    empresa_id: params.empresaId,
+    conversation_id: params.conversationId,
+    flow_code: fc,
+    node_code: nodeCode,
+    flow_session_id: newSid,
+    event_type: FLOW_POINTER_RESET_EVENT,
+    payload: { trigger: "boton_comprar_boletas", flow_session_id: newSid },
+  });
+  const engine = createFlowEngine({ supabase: params.supabase });
+  const sent = await engine.sendCurrentFlowNode({ conversationId: params.conversationId });
+  return sent.ok;
 }
