@@ -5,7 +5,7 @@
  * (client) y el reporte (server).
  */
 
-export type MercOrigenValue = "meta" | "tiktok" | "cliente_antiguo" | "fisica_organica";
+export type MercOrigenValue = "meta" | "tiktok" | "cliente_antiguo" | "fisica_organica" | "feria";
 export type MercOrigenGrupo = "publicidad" | "habitual";
 
 export const MERC_ORIGENES: ReadonlyArray<{
@@ -18,6 +18,7 @@ export const MERC_ORIGENES: ReadonlyArray<{
   { value: "tiktok", label: "TikTok", grupo: "publicidad", icon: "🎵" },
   { value: "cliente_antiguo", label: "Cliente antiguo", grupo: "habitual", icon: "🔁" },
   { value: "fisica_organica", label: "Venta física / orgánica", grupo: "habitual", icon: "🏪" },
+  { value: "feria", label: "Feria", grupo: "habitual", icon: "🎪" },
 ];
 
 /**
