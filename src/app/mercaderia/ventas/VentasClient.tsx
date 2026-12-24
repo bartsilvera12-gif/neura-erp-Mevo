@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import type { TotalesVentas } from "@/lib/mercaderia/server-queries";
 import type { MercVendedor, MercVenta } from "@/lib/mercaderia/types";
 
 function fmtGs(v: number | null | undefined) {
@@ -19,10 +20,12 @@ type Filtros = {
 export default function VentasClient({
   vendedores,
   ventas,
+  totales,
   filtros,
 }: {
   vendedores: MercVendedor[];
   ventas: MercVenta[];
+  totales: TotalesVentas;
   filtros: Filtros;
 }) {
   const router = useRouter();
@@ -65,20 +68,6 @@ export default function VentasClient({
     }
   }
 
-  const totales = useMemo(() => {
-    let monto = 0;
-    let comision = 0;
-    let utilidad = 0;
-    let activas = 0;
-    for (const v of ventas) {
-      if (v.anulada) continue;
-      monto += Number(v.monto_total_real) || 0;
-      comision += Number(v.comision_total_snapshot) || 0;
-      utilidad += Number(v.utilidad_snapshot) || 0;
-      activas += 1;
-    }
-    return { monto, comision, utilidad, cantidad: activas };
-  }, [ventas]);
 
   return (
     <div className="space-y-4">
@@ -141,6 +130,12 @@ export default function VentasClient({
         <MiniStat label="Comisión" value={fmtGs(totales.comision)} color="text-amber-700" />
         <MiniStat label="Utilidad" value={fmtGs(totales.utilidad)} color="text-[#4FAEB2]" />
       </div>
+
+      {totales.filas > ventas.length ? (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          Mostrando {ventas.length} de {totales.filas} ventas. Los totales de arriba incluyen todas las ventas del filtro.
+        </div>
+      ) : null}
 
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="overflow-x-auto">

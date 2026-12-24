@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { getVentaConItems, listVentas } from "@/lib/mercaderia/server-queries";
+import { getVentaConItems, listVentas, totalesVentas } from "@/lib/mercaderia/server-queries";
 import { getMercRole } from "@/lib/mercaderia/roles";
 import type { MercVenta, MercVentaItem } from "@/lib/mercaderia/types";
 import MisVentasClient from "./MisVentasClient";
@@ -31,19 +31,23 @@ export default async function MisVentasPage({
   if (role.mode === "none") redirect("/");
   if (role.mode === "admin") redirect("/mercaderia/ventas");
 
-  const ventas = await listVentas({
-    vendedorId: role.vendedor.id,
-    desde,
-    hasta,
-    tipo,
-    anuladas,
-    limit: 500,
-  });
+  const [ventas, totales] = await Promise.all([
+    listVentas({
+      vendedorId: role.vendedor.id,
+      desde,
+      hasta,
+      tipo,
+      anuladas,
+      limit: 500,
+    }),
+    totalesVentas({ vendedorId: role.vendedor.id, desde, hasta, tipo, anuladas }),
+  ]);
   const itemsPorVenta = await cargarItems(ventas);
 
   return (
     <MisVentasClient
       ventas={ventas}
+      totales={totales}
       itemsPorVenta={itemsPorVenta}
       filtros={{ desde: desde ?? "", hasta: hasta ?? "", tipo: tipo ?? "", anuladas }}
     />

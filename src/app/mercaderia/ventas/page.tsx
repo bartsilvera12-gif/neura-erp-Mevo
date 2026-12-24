@@ -1,4 +1,4 @@
-import { listVendedores, listVentas } from "@/lib/mercaderia/server-queries";
+import { listVendedores, listVentas, totalesVentas } from "@/lib/mercaderia/server-queries";
 import { requireAdminOrRedirect } from "@/lib/mercaderia/guard-admin";
 import VentasClient from "./VentasClient";
 
@@ -27,15 +27,17 @@ export default async function MercaderiaVentasPage({
   const anuladas: "excluir" | "solo_anuladas" | "incluir" =
     anulRaw === "solo_anuladas" || anulRaw === "incluir" ? anulRaw : "excluir";
 
-  const [vendedores, ventas] = await Promise.all([
+  const [vendedores, ventas, totales] = await Promise.all([
     listVendedores(false),
     listVentas({ vendedorId, desde, hasta, tipo, anuladas, limit: 300 }),
+    totalesVentas({ vendedorId, desde, hasta, tipo, anuladas }),
   ]);
 
   return (
     <VentasClient
       vendedores={vendedores}
       ventas={ventas}
+      totales={totales}
       filtros={{ vendedorId, desde, hasta, tipo, anuladas }}
     />
   );

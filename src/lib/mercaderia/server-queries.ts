@@ -292,6 +292,77 @@ export async function listVentas(
   }
 }
 
+export type TotalesVentas = {
+  /** Ventas activas (no anuladas) que cumplen el filtro. */
+  cantidad: number;
+  /** Todas las filas del filtro (incluye anuladas si el filtro las incluye). */
+  filas: number;
+  monto: number;
+  comision: number;
+  utilidad: number;
+};
+
+/** Totales calculados en la base sobre TODAS las ventas del filtro (sin límite). */
+export async function totalesVentas(
+  filtros: {
+    vendedorId?: string | null;
+    desde?: string | null;
+    hasta?: string | null;
+    tipo?: "simple" | "combo" | null;
+    anuladas?: "excluir" | "solo_anuladas" | "incluir";
+  } = {}
+): Promise<TotalesVentas> {
+  const vacio: TotalesVentas = { cantidad: 0, filas: 0, monto: 0, comision: 0, utilidad: 0 };
+  const c = await ctx();
+  if (!c) return vacio;
+  try {
+    const pool = requirePool();
+    const tV = quoteSchemaTable(assertAllowedChatDataSchema(c.schema), "merc_ventas");
+    const conds: string[] = ["v.empresa_id = $1::uuid"];
+    const params: unknown[] = [c.empresa_id];
+    if (filtros.vendedorId) {
+      params.push(filtros.vendedorId);
+      conds.push(`v.vendedor_id = $${params.length}::uuid`);
+    }
+    if (filtros.desde) {
+      params.push(filtros.desde);
+      conds.push(`v.fecha >= $${params.length}::date`);
+    }
+    if (filtros.hasta) {
+      params.push(filtros.hasta);
+      conds.push(`v.fecha <= $${params.length}::date`);
+    }
+    if (filtros.tipo) {
+      params.push(filtros.tipo);
+      conds.push(`v.tipo = $${params.length}::text`);
+    }
+    const modoAnul = filtros.anuladas ?? "excluir";
+    if (modoAnul === "excluir") conds.push("v.anulada = false");
+    else if (modoAnul === "solo_anuladas") conds.push("v.anulada = true");
+    const r = await pool.query(
+      `select count(*)::int as filas,
+              count(*) filter (where v.anulada = false)::int as cantidad,
+              coalesce(sum(v.monto_total_real) filter (where v.anulada = false), 0)::bigint as monto,
+              coalesce(sum(v.comision_total_snapshot) filter (where v.anulada = false), 0)::bigint as comision,
+              coalesce(sum(v.utilidad_snapshot) filter (where v.anulada = false), 0)::bigint as utilidad
+         from ${tV} v
+        where ${conds.join(" and ")}`,
+      params
+    );
+    const a = (r.rows?.[0] ?? {}) as Record<string, unknown>;
+    return {
+      filas: num(a.filas),
+      cantidad: num(a.cantidad),
+      monto: num(a.monto),
+      comision: num(a.comision),
+      utilidad: num(a.utilidad),
+    };
+  } catch (e) {
+    logErr("totalesVentas", e, { schema: c.schema });
+    return vacio;
+  }
+}
+
 export async function getVentaConItems(
   ventaId: string
 ): Promise<{ venta: MercVenta; items: MercVentaItem[] } | null> {
@@ -505,6 +576,8 @@ export type ComisionesMercVendedorResult = {
   rows: MercVenta[];
   rangoMonto: number;
   rangoComision: number;
+  /** Cantidad total de ventas del período (el detalle puede mostrar menos). */
+  rangoCantidad: number;
   totalAcumuladoMonto: number;
   totalAcumuladoComision: number;
   mesMonto: number;
@@ -517,6 +590,7 @@ function emptyComisionesMerc(error: string | null): ComisionesMercVendedorResult
     rows: [],
     rangoMonto: 0,
     rangoComision: 0,
+    rangoCantidad: 0,
     totalAcumuladoMonto: 0,
     totalAcumuladoComision: 0,
     mesMonto: 0,
@@ -558,7 +632,8 @@ export async function getComisionesMercVendedor(opts: {
          coalesce(sum(monto_total_real) filter (where fecha >= $3::date and fecha <= $4::date), 0)::bigint as mes_monto,
          coalesce(sum(comision_total_snapshot) filter (where fecha >= $3::date and fecha <= $4::date), 0)::bigint as mes_comision,
          coalesce(sum(monto_total_real) filter (where ($5::date is null or fecha >= $5::date) and ($6::date is null or fecha <= $6::date)), 0)::bigint as rango_monto,
-         coalesce(sum(comision_total_snapshot) filter (where ($5::date is null or fecha >= $5::date) and ($6::date is null or fecha <= $6::date)), 0)::bigint as rango_comision
+         coalesce(sum(comision_total_snapshot) filter (where ($5::date is null or fecha >= $5::date) and ($6::date is null or fecha <= $6::date)), 0)::bigint as rango_comision,
+         (count(*) filter (where ($5::date is null or fecha >= $5::date) and ($6::date is null or fecha <= $6::date)))::int as rango_cantidad
        from ${tV}
         where empresa_id = $1::uuid and vendedor_id = $2::uuid and anulada = false`,
       [c.empresa_id, vendedorId, mesInicio, hoy, desde, hasta]
@@ -571,6 +646,7 @@ export async function getComisionesMercVendedor(opts: {
       rows,
       rangoMonto: num(a.rango_monto),
       rangoComision: num(a.rango_comision),
+      rangoCantidad: num(a.rango_cantidad),
       totalAcumuladoMonto: num(a.total_monto),
       totalAcumuladoComision: num(a.total_comision),
       mesMonto: num(a.mes_monto),

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { MercVenta, MercVentaItem } from "@/lib/mercaderia/types";
+import type { TotalesVentas } from "@/lib/mercaderia/server-queries";
 
 function fmtGs(v: number | null | undefined) {
   return `Gs. ${(Number(v) || 0).toLocaleString("es-PY")}`;
@@ -10,21 +11,21 @@ function fmtGs(v: number | null | undefined) {
 
 export default function MisVentasClient({
   ventas,
+  totales,
   itemsPorVenta,
   filtros,
 }: {
   filtros: { desde: string; hasta: string; tipo: string; anuladas: string };
   ventas: MercVenta[];
+  totales: TotalesVentas;
   itemsPorVenta: Record<string, MercVentaItem[]>;
 }) {
   const router = useRouter();
   const [anulandoId, setAnulandoId] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
-  const totalMonto = ventas
-    .filter((v) => !v.anulada)
-    .reduce((s, v) => s + Number(v.monto_total_real || 0), 0);
-  const activas = ventas.filter((v) => !v.anulada).length;
+  const totalMonto = totales.monto;
+  const activas = totales.cantidad;
 
   async function anular(v: MercVenta) {
     const motivo = window.prompt(
@@ -118,6 +119,12 @@ export default function MisVentasClient({
           {fmtGs(totalMonto)}
         </div>
       </div>
+
+      {totales.filas > ventas.length ? (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          Mostrando {ventas.length} de {totales.filas} ventas. El total incluye todas las ventas del filtro.
+        </div>
+      ) : null}
 
       {err ? (
         <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">

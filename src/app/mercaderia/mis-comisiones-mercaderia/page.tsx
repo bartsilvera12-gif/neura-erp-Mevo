@@ -125,6 +125,12 @@ export default async function MisComisionesMercaderiaPage({
             </div>
           </div>
 
+          {rep.rangoCantidad > rep.rows.length ? (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+              Mostrando {rep.rows.length} de {rep.rangoCantidad} ventas. Los totales incluyen todas las ventas del período.
+            </div>
+          ) : null}
+
           {/* Detalle */}
           <div className="overflow-hidden rounded-2xl border border-[#4FAEB2]/45 bg-white shadow-sm">
             <div className="overflow-x-auto">
