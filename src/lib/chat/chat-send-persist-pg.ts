@@ -156,6 +156,21 @@ export async function pgMarkConversationUnreadZero(
   );
 }
 
+export async function pgPassConversationToInbox(
+  pool: Pool,
+  schema: string,
+  empresaId: string,
+  conversationId: string
+): Promise<void> {
+  const qt = quoteSchemaTable(schema, "chat_conversations");
+  await pool.query(
+    `UPDATE ${qt}
+     SET human_taken_over = true, flow_status = 'human', updated_at = now()
+     WHERE id = $1::uuid AND empresa_id = $2::uuid`,
+    [conversationId.trim(), empresaId]
+  );
+}
+
 export async function pgReleaseConversationToBot(
   pool: Pool,
   schema: string,

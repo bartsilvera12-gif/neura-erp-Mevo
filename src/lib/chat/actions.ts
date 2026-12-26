@@ -74,7 +74,11 @@ async function mirrorTenantChatChannelToCentralCatalog(
     channelId,
   });
 }
-import { pgMarkConversationUnreadZero, pgReleaseConversationToBot } from "@/lib/chat/chat-send-persist-pg";
+import {
+  pgMarkConversationUnreadZero,
+  pgPassConversationToInbox,
+  pgReleaseConversationToBot,
+} from "@/lib/chat/chat-send-persist-pg";
 import { isInvalidPostgrestSchemaError } from "@/lib/chat/postgrest-schema-error";
 import { normalizeChannelType } from "@/lib/chat/channel-type-utils";
 import { fetchChatConversationsFromTenantPg } from "@/lib/chat/chat-inbox-fetch-pg";
@@ -1410,6 +1414,31 @@ export async function hasEmpresaActiveChatFlows(): Promise<boolean> {
 /**
  * Vuelve a modo bot (solo operador). No reinicia el flujo ni la sesión.
  */
+/** Pasa un chat de la pestaña Bot a Inbox: el bot deja de responder (sin enviar mensajes). */
+export async function passConversationToInbox(conversationId: string): Promise<void> {
+  const { supabase, empresa_id, dataSchema } = await requireEmpresaTenantServiceRole();
+  const id = conversationId.trim();
+  if (!id) throw new Error("ID inválido");
+
+  const pool = getChatPostgresPool();
+  if (pool && isLikelyUnexposedTenantChatSchema(dataSchema)) {
+    await pgPassConversationToInbox(pool, dataSchema, empresa_id, id);
+    return;
+  }
+
+  const { error } = await supabase
+    .from("chat_conversations")
+    .update({
+      human_taken_over: true,
+      flow_status: "human",
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", id)
+    .eq("empresa_id", empresa_id);
+
+  if (error) throw new Error(error.message);
+}
+
 export async function releaseConversationToBot(conversationId: string): Promise<void> {
   const { supabase, empresa_id, dataSchema } = await requireEmpresaTenantServiceRole();
   const id = conversationId.trim();

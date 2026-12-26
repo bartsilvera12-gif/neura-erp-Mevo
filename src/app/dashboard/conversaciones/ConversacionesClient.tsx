@@ -21,6 +21,7 @@ import {
   hasEmpresaActiveChatFlows,
   markConversationRead,
   releaseConversationToBot,
+  passConversationToInbox,
   type ChatInboxAssignmentFilter,
   type ChatChannelRow,
   type ChatInboxFilters,
@@ -1644,6 +1645,24 @@ export function ConversacionesClient({
     }
   }
 
+  async function handlePassToInbox() {
+    if (!selectedId || releasingBot) return;
+    setReleasingBot(true);
+    setSendError(null);
+    try {
+      await passConversationToInbox(selectedId);
+      await loadConversations({ silent: true });
+      if (vista === "bot") {
+        setSelectedId(null);
+        setMessages([]);
+      }
+    } catch (err) {
+      setSendError(err instanceof Error ? err.message : "No se pudo pasar a Inbox");
+    } finally {
+      setReleasingBot(false);
+    }
+  }
+
   useEffect(() => {
     if (!resendFlowNotice) return;
     const t = window.setTimeout(() => setResendFlowNotice(null), 5000);
@@ -2865,6 +2884,16 @@ export function ConversacionesClient({
                                 className="inline-flex items-center rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-700 shadow-sm transition-colors hover:border-[#4FAEB2]/60 hover:text-[#3F8E91] disabled:opacity-50"
                               >
                                 {releasingBot ? "…" : "Modo bot"}
+                              </button>
+                            ) : null}
+                            {vista === "bot" && !isHumanActive && selected.status !== "closed" ? (
+                              <button
+                                type="button"
+                                disabled={releasingBot}
+                                onClick={() => void handlePassToInbox()}
+                                className="inline-flex items-center rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-700 shadow-sm transition-colors hover:border-[#4FAEB2]/60 hover:text-[#3F8E91] disabled:opacity-50"
+                              >
+                                {releasingBot ? "…" : "Pasar a Inbox"}
                               </button>
                             ) : null}
                             {canResendCurrentFlowStep ? (
