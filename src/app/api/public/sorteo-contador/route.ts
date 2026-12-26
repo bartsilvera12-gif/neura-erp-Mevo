@@ -33,11 +33,11 @@ export async function GET(request: NextRequest) {
     const sel =
       idRaw === "activo"
         ? await pool.query(
-            `SELECT id, nombre, estado, max_boletos FROM ${tS}
+            `SELECT id, nombre, estado, max_boletos, total_boletos_vendidos FROM ${tS}
              ORDER BY (estado = 'activo') DESC, created_at DESC LIMIT 1`
           )
-        : await pool.query(`SELECT id, nombre, estado, max_boletos FROM ${tS} WHERE id = $1`, [idRaw]);
-    const s = sel.rows[0] as { id: string; nombre: string; estado: string; max_boletos: number } | undefined;
+        : await pool.query(`SELECT id, nombre, estado, max_boletos, total_boletos_vendidos FROM ${tS} WHERE id = $1`, [idRaw]);
+    const s = sel.rows[0] as { id: string; nombre: string; estado: string; max_boletos: number; total_boletos_vendidos: number | null } | undefined;
     if (!s) {
       return NextResponse.json({ ok: false, error: "Sorteo no encontrado" }, { status: 404 });
     }
@@ -48,6 +48,8 @@ export async function GET(request: NextRequest) {
     );
     const total = Number(s.max_boletos) || 0;
     const vendidos = Number(vend.rows[0]?.n ?? 0);
+    // Igual que la lista, el bot y el freno de venta: los números anulados no se reutilizan.
+    const totalVendidos = Number(s.total_boletos_vendidos ?? 0) || 0;
     return NextResponse.json(
       {
         ok: true,
@@ -55,7 +57,7 @@ export async function GET(request: NextRequest) {
         estado: s.estado,
         total,
         vendidos,
-        disponibles: Math.max(0, total - vendidos),
+        disponibles: Math.max(0, total - totalVendidos),
       },
       { headers: { "Cache-Control": "no-store" } }
     );
