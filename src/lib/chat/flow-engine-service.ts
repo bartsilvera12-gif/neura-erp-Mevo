@@ -1450,6 +1450,45 @@ export function createFlowEngine(ctx: FlowEngineContext) {
     return tail;
   }
 
+  /**
+   * Lugares que quedan: max_boletos − vendidas − las que esperan aprobación manual
+   * (comprobante en revisión sin orden todavía), para no ofrecer de más cuando la
+   * confirmación es manual y la orden recién se crea al aprobar.
+   */
+  async function contarBoletasDisponibles(empresaId: string, flowCode: string): Promise<number | null> {
+    const sorteoId = await getSorteoIdForChatFlow(supabase, empresaId, flowCode);
+    if (!sorteoId) return null;
+    const { data: sRow } = await supabase
+      .from("sorteos")
+      .select("precio_por_boleto, max_boletos, total_boletos_vendidos")
+      .eq("id", sorteoId)
+      .maybeSingle();
+    const s = sRow as {
+      precio_por_boleto?: number | string | null;
+      max_boletos?: number | null;
+      total_boletos_vendidos?: number | null;
+    } | null;
+    const maxB = Number(s?.max_boletos ?? 0);
+    if (!(maxB > 0)) return null;
+    const precio = Number(s?.precio_por_boleto ?? 0);
+    let enRevision = 0;
+    if (precio > 0) {
+      const { data: revs } = await supabase
+        .from("chat_comprobante_validaciones")
+        .select("monto_validacion_esperado_gs")
+        .eq("empresa_id", empresaId)
+        .eq("flow_code", flowCode)
+        .eq("estado_validacion", "revision_manual")
+        .is("sorteo_entrada_id", null)
+        .limit(2000);
+      for (const r of (revs ?? []) as { monto_validacion_esperado_gs?: number | null }[]) {
+        const m = Number(r.monto_validacion_esperado_gs ?? 0);
+        if (m > 0) enRevision += Math.max(1, Math.round(m / precio));
+      }
+    }
+    return Math.max(0, maxB - Number(s?.total_boletos_vendidos ?? 0) - enRevision);
+  }
+
   async function getNodeBlocks(node: FlowNode): Promise<FlowNodeBlock[]> {
     const { data, error } = await supabase
       .from("chat_flow_node_blocks")
@@ -1859,8 +1898,24 @@ export function createFlowEngine(ctx: FlowEngineContext) {
       flowSessionId: state.active_flow_session_id,
       traceReadContext: "send_current_node_confirmacion_resumen",
     });
-    const flowVars = { ...flowVarsBase, ...(params.mergeFlowVars ?? {}) };
-    const sumV = summarizeFlowDataForTrace(flowVars);
+    const flowVars: Record<string, string | number | boolean | null | undefined> = {
+      ...flowVarsBase,
+      ...(params.mergeFlowVars ?? {}),
+    };
+    // {{boletas_disponibles}}: lugares que quedan del sorteo del flujo (solo si el nodo lo usa).
+    try {
+      const textoNodo =
+        (node.message_text ?? "") +
+        " " +
+        (await getNodeBlocks(node)).map((b) => b.content_text ?? "").join(" ");
+      if (/\{\{\s*boletas_disponibles\s*\}\}/.test(textoNodo) && state.flow_code) {
+        const disp = await contarBoletasDisponibles(state.empresa_id, state.flow_code);
+        if (disp != null) flowVars.boletas_disponibles = disp.toLocaleString("es-PY");
+      }
+    } catch (e) {
+      console.warn("[flow-engine][boletas_disponibles]", e instanceof Error ? e.message : String(e));
+    }
+    const sumV = summarizeFlowDataForTrace(flowVars as Record<string, string>);
     flowTrace("send_node_interpolate", {
       conversation_id: state.id,
       empresa_id: state.empresa_id,
@@ -3939,7 +3994,10 @@ export function createFlowEngine(ctx: FlowEngineContext) {
           precio = Number(s?.precio_por_boleto ?? 0);
           const maxB = Number(s?.max_boletos ?? 0);
           if (maxB > 0) {
-            const disponibles = Math.max(0, maxB - Number(s?.total_boletos_vendidos ?? 0));
+            // Mismo cálculo que {{boletas_disponibles}}: descuenta también las que esperan aprobación.
+            const disponibles =
+              (await contarBoletasDisponibles(state.empresa_id, state.flow_code ?? "")) ??
+              Math.max(0, maxB - Number(s?.total_boletos_vendidos ?? 0));
             if (qty > disponibles) {
               invalidMsg =
                 disponibles > 0
