@@ -863,6 +863,16 @@ export async function runComprobanteValidationPipeline(ctx: PipelineCtx): Promis
     }
   }
 
+  // Confirmación 100% manual (ticket 1364): ningún comprobante se auto-aprueba. El OCR sigue
+  // corriendo como ayuda (monto/banco detectado quedan guardados), pero todo lo que habría
+  // quedado "valido" pasa a revisión manual para que un agente lo confirme uno por uno.
+  let confirmacionManualTotal = false;
+  if (estado === "valido") {
+    estado = "revision_manual";
+    motivo = "confirmacion_manual_obligatoria";
+    confirmacionManualTotal = true;
+  }
+
   const validationId = await insertValidationRow(supabase, {
     empresa_id: ctx.empresaId,
     conversation_id: ctx.conversationId,
@@ -1009,7 +1019,7 @@ export async function runComprobanteValidationPipeline(ctx: PipelineCtx): Promis
 
   if (estado === "revision_manual") {
     // Monto alto siempre va al agente (takeover), más allá del flag de config.
-    const takeover = settings.revision_manual_activar_takeover || montoAltoRevision;
+    const takeover = settings.revision_manual_activar_takeover || montoAltoRevision || confirmacionManualTotal;
     const manualText =
       motivo === MOTIVO_REVISION_HUELLA_OCR_DEBIL
         ? settings.messages.ocr_coincidencia_debil
