@@ -1424,7 +1424,13 @@ export function createFlowEngine(ctx: FlowEngineContext) {
     return input.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_full, name: string) => {
       const raw = vars[name];
       if (raw === null || raw === undefined) return "";
-      return String(raw);
+      const s = String(raw);
+      // Montos en guaraníes: separador de miles con punto, sin decimales (100000 → 100.000).
+      if (/^(monto|precio)(_|$)|(_monto|_precio|_total)$/i.test(name) && /^\d+([.,]0+)?$/.test(s.trim())) {
+        const n = Math.round(Number(s.trim().replace(",", ".")));
+        if (Number.isFinite(n)) return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+      }
+      return s;
     });
   }
 
