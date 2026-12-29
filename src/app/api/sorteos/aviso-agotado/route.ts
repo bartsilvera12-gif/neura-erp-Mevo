@@ -23,8 +23,8 @@ export type SorteoAgotadoAviso = {
  * GET /api/sorteos/aviso-agotado
  *
  * Sorteos que vendieron todo su cupo (total_boletos_vendidos >= max_boletos) en los últimos 30
- * días, con lo recaudado y la cantidad de órdenes. Alimenta el aviso "¡Sorteo agotado!" que ve el
- * administrador en cualquier pantalla del ERP. Para quien no es admin devuelve una lista vacía.
+ * días, salvo que ya haya un sorteo activo más nuevo, con lo recaudado y la cantidad de órdenes.
+ * Alimenta el aviso "¡Sorteo agotado!" que ve el administrador en cualquier pantalla del ERP. Para quien no es admin devuelve una lista vacía.
  */
 export async function GET(request: NextRequest) {
   try {
@@ -62,6 +62,12 @@ export async function GET(request: NextRequest) {
           AND s.max_boletos > 0
           AND s.total_boletos_vendidos >= s.max_boletos
           AND s.updated_at > now() - interval '30 days'
+          AND NOT EXISTS (
+                SELECT 1 FROM ${tS} n
+                 WHERE n.empresa_id = s.empresa_id
+                   AND n.estado = 'activo'
+                   AND n.created_at > s.created_at
+          )
         ORDER BY s.updated_at DESC
         LIMIT 3`,
       [empresaId]
