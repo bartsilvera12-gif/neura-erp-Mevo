@@ -921,28 +921,48 @@ export async function iniciarCompraEnNodoCantidad(params: {
   empresaId: string;
   conversationId: string;
   preferFlowCode: string | null;
+  /**
+   * Si viene, se manda este texto EN LUGAR del mensaje del nodo de cantidad y el nodo queda
+   * marcado como enviado: la próxima respuesta del cliente (un número) se captura como cantidad.
+   */
+  textoEnVezDelNodo?: string;
 }): Promise<boolean> {
+  const nodoCantidadDe = async (flow: string): Promise<string> => {
+    const { data: nodo } = await params.supabase
+      .from("chat_flow_nodes")
+      .select("node_code")
+      .eq("empresa_id", params.empresaId)
+      .eq("flow_code", flow)
+      .eq("is_active", true)
+      .eq("save_as_field", "cantidad")
+      .order("sort_order", { ascending: true })
+      .limit(1)
+      .maybeSingle();
+    return String((nodo as { node_code?: string } | null)?.node_code ?? "").trim();
+  };
   let fc = (params.preferFlowCode ?? "").trim();
-  if (!fc || !(await isFlowKnownAndActiveInCatalog(params.supabase, params.empresaId, fc))) {
-    const cat = await listActiveWhatsappFlowsForEmpresa(params.supabase, params.empresaId);
-    fc = cat.kind === "single" ? cat.flowCode : "";
+  let nodeCode = "";
+  if (fc && (await isFlowKnownAndActiveInCatalog(params.supabase, params.empresaId, fc))) {
+    nodeCode = await nodoCantidadDe(fc);
   }
-  if (!fc) return false;
-
-  const { data: nodo } = await params.supabase
-    .from("chat_flow_nodes")
-    .select("node_code")
-    .eq("empresa_id", params.empresaId)
-    .eq("flow_code", fc)
-    .eq("is_active", true)
-    .eq("save_as_field", "cantidad")
-    .order("sort_order", { ascending: true })
-    .limit(1)
-    .maybeSingle();
-  const nodeCode =
-    String((nodo as { node_code?: string } | null)?.node_code ?? "").trim() ||
-    (await getFirstActiveNodeCodeForFlow(params.supabase, params.empresaId, fc)) ||
-    "inicio";
+  // El chat puede estar en un flujo sin compra (p. ej. una encuesta): usar el flujo del sorteo activo.
+  if (!nodeCode) {
+    const cat = await listActiveWhatsappFlowsForEmpresa(params.supabase, params.empresaId);
+    const candidatos = cat.kind === "single" ? cat.allActiveCodes : [];
+    for (const c of candidatos) {
+      const n = await nodoCantidadDe(c);
+      if (n) {
+        fc = c;
+        nodeCode = n;
+        break;
+      }
+    }
+    if (!nodeCode && cat.kind === "single") {
+      fc = cat.flowCode;
+      nodeCode = (await getFirstActiveNodeCodeForFlow(params.supabase, params.empresaId, fc)) || "inicio";
+    }
+  }
+  if (!fc || !nodeCode) return false;
 
   await markConversationActiveSessionsEnded(
     params.supabase,
@@ -980,7 +1000,53 @@ export async function iniciarCompraEnNodoCantidad(params: {
     event_type: FLOW_POINTER_RESET_EVENT,
     payload: { trigger: "boton_comprar_boletas", flow_session_id: newSid },
   });
+  const texto = (params.textoEnVezDelNodo ?? "").trim();
+  if (texto) {
+    const ctx = await resolveOutboundTextContextFromConversationId(
+      params.supabase,
+      params.conversationId,
+      params.empresaId
+    );
+    const send = await sendOutboundTextMessage(ctx, texto.slice(0, 4096));
+    if (!send.ok) return false;
+    await persistOutgoingChatMessage(params.supabase as unknown as AppSupabaseClient, {
+      conversation: { id: params.conversationId, empresa_id: params.empresaId },
+      content: texto.slice(0, 4096),
+      messageType: "text",
+      waMessageId: send.waMessageId ?? null,
+      raw: { source: "boton_compra_vip", node_code: nodeCode },
+      senderType: "system",
+      automationSource: "flow_engine",
+    });
+    await params.supabase.from("chat_flow_events").insert({
+      empresa_id: params.empresaId,
+      conversation_id: params.conversationId,
+      flow_code: fc,
+      node_code: nodeCode,
+      flow_session_id: newSid,
+      event_type: "node_sent",
+      payload: { trigger: "boton_compra_vip", texto_personalizado: true },
+    });
+    return true;
+  }
   const engine = createFlowEngine({ supabase: params.supabase });
   const sent = await engine.sendCurrentFlowNode({ conversationId: params.conversationId });
   return sent.ok;
 }
+
+/** Botones del mensaje VIP del Subaru (mandado por script): id `vip_subaru_*`. */
+export const VIP_SUBARU_BUTTON_PREFIX = "vip_subaru_";
+export const VIP_SUBARU_TEXTO = `🔐 ¡TU ACCESO VIP YA ESTÁ ACTIVO!
+
+🏆 MEVO TEMARIO PREMIUM
+
+🚘 1 Subaru.
+💵 1 premio de Gs. 3.000.000.
+💵 2 premios de Gs. 2.000.000 c/u.
+💵 6 premios de Gs. 500.000 c/u.
+
+🔥 ¡Todo por 100mil’i!
+
+🚨 Solo 2.000 lugares, sin ampliación. ¡Aprovechá tu prioridad antes de que se habilite al público!
+
+¿Cuántos números te preparo? 👀`;

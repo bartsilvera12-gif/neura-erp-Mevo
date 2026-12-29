@@ -55,6 +55,8 @@ import {
   executeCampaignButtonActionForMatchedRecipient,
   iniciarCompraEnNodoCantidad,
   responderEncuestaInteractiva,
+  VIP_SUBARU_BUTTON_PREFIX,
+  VIP_SUBARU_TEXTO,
 } from "@/lib/campaigns/campaign-button-action-service";
 import {
   createServiceRoleClientWithDbSchema,
@@ -1524,6 +1526,36 @@ export async function processInboundWebhookValue(
               });
             } catch (e) {
               console.warn("[encuesta][webhook]", e instanceof Error ? e.message : String(e));
+            }
+          }
+          campaignButtonSilenced = true;
+          campaignButtonSuppressFlowInteractive = true;
+        }
+      }
+
+      // Botones del mensaje VIP (script): mandan el texto VIP y dejan el chat esperando la cantidad.
+      {
+        const vipBtnId = String(
+          (msg.interactive as { button_reply?: { id?: string } } | undefined)?.button_reply?.id ?? ""
+        ).trim();
+        if (
+          !campaignButtonSilenced &&
+          !revisionManualPendiente &&
+          isButtonReplyInteractive &&
+          vipBtnId.startsWith(VIP_SUBARU_BUTTON_PREFIX)
+        ) {
+          if (!messageAlreadyExists) {
+            try {
+              const okVip = await iniciarCompraEnNodoCantidad({
+                supabase,
+                empresaId,
+                conversationId,
+                preferFlowCode: null,
+                textoEnVezDelNodo: VIP_SUBARU_TEXTO,
+              });
+              console.info(CONV_LOG, "boton_vip_subaru", { conversationId, ok: okVip });
+            } catch (e) {
+              console.warn("[vip-subaru][webhook]", e instanceof Error ? e.message : String(e));
             }
           }
           campaignButtonSilenced = true;
