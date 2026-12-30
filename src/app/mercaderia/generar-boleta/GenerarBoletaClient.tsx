@@ -266,11 +266,11 @@ export default function GenerarBoletaClient({
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="flex flex-col gap-1.5 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
             Nombre
-            <input name="nombre" value={form.nombre} onChange={onField} required className={inputCls} />
+            <input name="nombre" value={form.nombre} onChange={onField} required placeholder="Nombre del cliente" className={inputCls} />
           </label>
           <label className="flex flex-col gap-1.5 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
             Apellido
-            <input name="apellido" value={form.apellido} onChange={onField} required className={inputCls} />
+            <input name="apellido" value={form.apellido} onChange={onField} required placeholder="Apellido del cliente" className={inputCls} />
           </label>
         </div>
 
