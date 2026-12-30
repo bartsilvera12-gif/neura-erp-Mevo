@@ -41,6 +41,7 @@ export default function GenerarBoletaClient({
         monto: number;
         comision: number;
         telefono: string;
+        cliente: string;
         deliveryId: string | null;
       }
     | null
@@ -201,6 +202,7 @@ export default function GenerarBoletaClient({
         monto: montoReal,
         comision: Math.round(montoReal * COMISION_PCT),
         telefono: form.telefono.trim(),
+        cliente: `${form.nombre.trim()} ${form.apellido.trim()}`.trim(),
         deliveryId: json.data?.ticket?.delivery_id ?? null,
       });
       // Nueva clave para la próxima boleta.
@@ -315,6 +317,10 @@ export default function GenerarBoletaClient({
               <p className="text-2xl">✅</p>
               <p className="mt-1 text-sm font-semibold text-emerald-800">¡Boleta generada!</p>
               <p className="text-xs text-emerald-700">Orden Nº {result.numero_orden}</p>
+            </div>
+            <div>
+              <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-500">Cliente</p>
+              <p className="mt-1 text-sm font-semibold text-slate-800">{result.cliente || "—"}</p>
             </div>
             <div>
               <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-500">Números de boleta</p>
