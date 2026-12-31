@@ -1014,6 +1014,52 @@ export async function processInboundWebhookValue(
           convHuman = false;
           convFlowStatus = "bot";
           restartedThisMessage = true;
+
+          // Presentar la bienvenida YA, para no dejar un reinicio huérfano si algo falla más adelante.
+          // Idempotente: la presentación posterior verá el node_sent y no reenviará.
+          const clipKw = (m: string | null | undefined) => (m ? String(m).slice(0, 300) : null);
+          const insertKwEvent = async (eventType: string, payload: Record<string, unknown>) => {
+            try {
+              await supabase.from("chat_flow_events").insert({
+                empresa_id: empresaId,
+                conversation_id: conversationId,
+                flow_code: rrKw.flow_code,
+                node_code: rrKw.flow_current_node,
+                flow_session_id: rrKw.new_flow_session_id ?? null,
+                event_type: eventType,
+                payload,
+              });
+            } catch (insErr) {
+              console.warn(CONV_LOG, "restart_keyword_event_insert_failed", {
+                conversationId,
+                message: clipKw(insErr instanceof Error ? insErr.message : String(insErr)),
+              });
+            }
+          };
+          try {
+            const presentKw = await createFlowEngine({ supabase }).ensureCurrentNodePresentedAfterInbound({
+              conversationId,
+              empresaId,
+            });
+            console.info(CONV_LOG, "restart_keyword_presented", {
+              conversationId,
+              ok: presentKw.ok,
+              status: presentKw.status,
+            });
+            if (!presentKw.ok) {
+              await insertKwEvent("present_failed_after_restart_keyword", {
+                status: presentKw.status,
+                error: clipKw(presentKw.error ?? null),
+              });
+            }
+          } catch (e) {
+            const errMsg = e instanceof Error ? e.message : String(e);
+            console.warn(CONV_LOG, "restart_keyword_present_exception", {
+              conversationId,
+              message: clipKw(errMsg),
+            });
+            await insertKwEvent("present_exception_after_restart_keyword", { error: clipKw(errMsg) });
+          }
         }
       }
 
